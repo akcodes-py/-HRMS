@@ -1,23 +1,33 @@
 from django.contrib import admin
-from django.contrib.auth.admin import UserAdmin
-from .models import CustomUser
+from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+
+from .models import User
 
 
-@admin.register(CustomUser)
-class CustomUserAdmin(UserAdmin):
-    list_display = ['username', 'email', 'first_name', 'last_name', 'role', 'is_active', 'date_joined']
-    list_filter = ['role', 'is_active', 'is_staff']
-    search_fields = ['username', 'email', 'first_name', 'last_name']
-    ordering = ['-date_joined']
+@admin.register(User)
+class UserAdmin(DjangoUserAdmin):
+    list_display = ("email", "username", "full_name", "role", "is_active", "is_staff")
+    list_filter = ("role", "is_active", "is_staff")
+    search_fields = ("email", "username", "first_name", "last_name")
+    ordering = ("email",)
 
-    fieldsets = UserAdmin.fieldsets + (
-        ('HRMS Info', {
-            'fields': ('role', 'phone', 'profile_picture', 'department'),
-        }),
+    fieldsets = DjangoUserAdmin.fieldsets + (
+        (
+            "HRMS profile",
+            {
+                "fields": (
+                    "role",
+                    "phone",
+                    "address",
+                    "city",
+                    "state",
+                    "zip_code",
+                    "country",
+                    "avatar",
+                )
+            },
+        ),
     )
-
-    add_fieldsets = UserAdmin.add_fieldsets + (
-        ('HRMS Info', {
-            'fields': ('email', 'first_name', 'last_name', 'role', 'phone', 'department'),
-        }),
+    add_fieldsets = DjangoUserAdmin.add_fieldsets + (
+        ("HRMS profile", {"fields": ("email", "first_name", "last_name", "role")}),
     )

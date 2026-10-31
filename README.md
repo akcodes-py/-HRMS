@@ -1,157 +1,560 @@
 # HRMS — Human Resource Management System
 
-A full-stack Human Resource Management System built with **Django REST Framework** (backend) and **React + Vite** (frontend). Designed to manage employees, departments, attendance, and HR operations with a clean REST API and a responsive UI.
+A complete, working HRMS built with **Django REST Framework** and **React 19**. It covers the
+full employee lifecycle: people records, departments and designations, daily attendance,
+leave requests and approvals, payroll runs and payslips, recruitment, analytics, and a
+tamper-evident audit trail.
+
+Everything in this repository runs out of the box with SQLite and demo data, and it can be
+deployed with Docker + PostgreSQL.
 
 ---
 
-## Tech Stack
+## Table of contents
+
+- [Feature overview](#feature-overview)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Quick start (local)](#quick-start-local)
+- [Demo accounts](#demo-accounts)
+- [Docker deployment](#docker-deployment)
+- [Environment variables](#environment-variables)
+- [API reference](#api-reference)
+- [Roles and permissions](#roles-and-permissions)
+- [Payroll rules](#payroll-rules)
+- [Testing](#testing)
+- [Management commands](#management-commands)
+- [Troubleshooting](#troubleshooting)
+- [Further reading](#further-reading)
+
+---
+
+## Feature overview
+
+### Authentication and accounts
+- Email-based login with JWT access/refresh tokens (SimpleJWT).
+- Public self-registration (creates an `EMPLOYEE` account plus an employee profile).
+- Automatic token refresh in the React client with request replay.
+- Profile page, password change, avatar and contact details.
+- Role model: `ADMIN`, `HR`, `MANAGER`, `EMPLOYEE`.
+
+### Dashboard
+- Headcount, active/probation/on-leave counts, department count, monthly payroll cost.
+- Today's attendance: present, late, absent, on leave, not marked, attendance rate.
+- Pending actions: leave requests, open jobs, applications in progress.
+- 30-day attendance trend and headcount-by-department charts.
+- Upcoming birthdays, recent audit activity, and a personal "my day" card.
+
+### Employees and organisation
+- Full employee directory with search, department/status/type filters and pagination.
+- Create employees together with their login account (HR/Admin only).
+- Employee profile: job, manager, salary, bank details, emergency contact, tenure.
+- Departments with heads and headcount; designations with salary bands and validation.
+- Employee statistics endpoint for directory summaries.
+
+### Attendance
+- One-tap check-in/check-out with automatic worked hours, overtime and late detection.
+- Date/employee/department/status filters and full-text search.
+- Monthly summary: total hours, overtime, average hours, late count, status breakdown, daily series.
+- Bulk marking for a date (HR/Admin) for absences, holidays, WFH, etc.
+- Managers see their own records plus direct reports; employees see only their own.
+
+### Leave management
+- Six leave types (casual, sick, earned, unpaid, maternity, paternity).
+- Employees raise their own requests; HR/managers approve or reject with comments.
+- Overlapping-request validation and automatic date normalisation.
+- Approving leave writes `LEAVE` attendance rows for every day in the range.
+- Per-type balance endpoint with quotas, used days and remaining days.
+
+### Payroll
+- Salary structures with basic, HRA, conveyance, medical, special allowance, PF %, tax %.
+- One-click default structure generation from base salary.
+- Monthly payroll runs with draft → processed → published lifecycle.
+- Payslips calculated from salary structure (or a 50/20/30 fallback) and attendance:
+  loss of pay, overtime at 1.5×, PF, tax, professional tax.
+- Publish marks all payslips as paid; only drafts can be deleted.
+- Employees can only see their own payslips; HR sees everything.
+
+### Recruitment
+- Job postings with department, location, remote flag, salary and experience ranges.
+- Public careers endpoint (no authentication) listing open roles.
+- Candidate applications with unique job+email constraint.
+- Kanban-style stages: APPLIED → SCREENING → INTERVIEW → OFFER → HIRED / REJECTED.
+- Move stage, schedule interviews, star ratings, pipeline and stats endpoints.
+
+### Reports and audit
+- Dashboard aggregation, attendance trend, headcount, payroll trend, department cost.
+- Audit log for every create/update/delete and domain action (approve, generate, publish).
+- Audit records capture actor, action, model, object id, description, metadata, IP, user agent.
+- Request middleware records mutations automatically.
+
+---
+
+## Tech stack
 
 | Layer | Technology |
-|------------|----------------------------------------------|
-| Backend | Python, Django, Django REST Framework |
-| Frontend | React, Vite, JavaScript, CSS |
-| Database | SQLite (development), PostgreSQL (production) |
-| Server | 
+| --- | --- |
+| Backend | Python 3.12+, Django 6.0, Django REST Framework 3.18 |
+| Auth | `djangorestframework-simplejwt` (Bearer tokens) |
+| API extras | `django-filter`, `django-cors-headers`, pagination, throttling |
+| Database | SQLite by default, PostgreSQL 16 for Docker |
+| Frontend | React 19, Vite 8, React Router 7 |
+| Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
+| HTTP | Axios with JWT refresh interceptor |
+| Server | Gunicorn (container), Nginx (static + reverse proxy) |
+| Tests | Django `APITestCase` — 77 tests covering all apps |
 
 ---
 
-## Project Structure
+## Project structure
 
 ```
--HRMS/
-├── backend/           # Django project (config.wsgi, APIs, models)
-├── frontend/          # React + Vite app
-├── .env.example       # Environment variable template
-├── railway.json       # Railway deployment config
-└── .gitignore
+HRMS/
+├── backend/
+│   ├── accounts/            # custom User, JWT auth, registration, profile
+│   ├── employees/           # Department, Designation, Employee + seed_demo
+│   ├── attendence/          # Attendance, LeaveRequest (folder name kept as-is)
+│   ├── payroll/             # SalaryStructure, PayrollRun, Payslip, services.py
+│   ├── jobs/                # JobPosting, JobApplication
+│   ├── audits/              # AuditLog model, middleware, utils.log_action
+│   ├── report/              # dashboard and analytics APIViews
+│   ├── config/              # settings, urls, permissions, pagination
+│   ├── requirements.txt
+│   └── manage.py
+├── frontend/
+│   ├── src/
+│   │   ├── api/             # axios client + one module per domain
+│   │   ├── components/      # Layout, ProtectedRoute, Icon, UI primitives, Toast
+│   │   ├── context/         # AuthContext
+│   │   ├── lib/             # formatting helpers
+│   │   └── pages/           # Dashboard, Employees, Attendance, Leaves, Payroll, ...
+│   └── vite.config.js       # dev proxy to Django
+├── docker/
+│   ├── Dockerfile.backend
+│   ├── Dockerfile.frontend
+│   ├── entrypoint.sh
+│   └── nginx.conf
+├── docker-compose.yml
+├── decision.md              # architecture decision records
+└── decision-flow.md         # Mermaid flows and role matrix
 ```
 
----
-
-## Features
-
-- Employee management — add, update, delete, list employees
-- Department management with employee associations
-- REST API with full CRUD operations
-- CORS configured for frontend-backend communication
-- PostgreSQL-ready for production, SQLite for local dev
-- Deployed on Railway with Gunicorn server
+> The attendance app folder is spelled `attendence` (legacy name). The app label, imports and
+> API routes are consistent, so this is purely cosmetic.
 
 ---
 
-## Getting Started
+## Quick start (local)
 
 ### Prerequisites
+- Python **3.12+**
+- Node.js **20.19+** or **22.12+** (Vite 8 requirement)
+- npm
 
-- Python 3.10+
-- Node.js 18+
-- Git
+### 1. Backend
 
----
+PowerShell:
 
-### 1. Clone the repo
-
-```bash
-git clone https://github.com/akcodes-py/-HRMS.git
-cd -HRMS
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+python manage.py migrate
+python manage.py seed_demo --flush
+python manage.py runserver 127.0.0.1:8000
 ```
 
-### 2. Setup environment variables
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` and fill in your values:
-
-```env
-SECRET_KEY=your-secret-key
-DEBUG=True
-ALLOWED_HOSTS=localhost,127.0.0.1
-CORS_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
-VITE_API_BASE_URL=http://localhost:8000
-```
-
----
-
-### 3. Backend Setup
+macOS / Linux:
 
 ```bash
 cd backend
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 python manage.py migrate
-python manage.py createsuperuser
-python manage.py runserver
+python manage.py seed_demo --flush
+python manage.py runserver 127.0.0.1:8000
 ```
 
-Backend runs at: `http://localhost:8000`
+API health check: <http://127.0.0.1:8000/api/health/> → `{"status": "ok", ...}`.
+Django admin: <http://127.0.0.1:8000/admin/>.
 
----
+### 2. Frontend
 
-### 4. Frontend Setup
+In a second terminal:
+
+```powershell
+cd frontend
+npm install
+$env:VITE_PROXY_TARGET='http://127.0.0.1:8000'
+npm run dev
+```
+
+macOS / Linux:
 
 ```bash
 cd frontend
 npm install
+VITE_PROXY_TARGET=http://127.0.0.1:8000 npm run dev
+```
+
+Open the URL Vite prints (default <http://localhost:5173>).
+
+### 3. Production build of the frontend
+
+```bash
+cd frontend
+npm run build     # writes dist/
+npm run preview   # serves the production bundle
+```
+
+Set `VITE_API_URL` when the API is not served from the same origin:
+
+```bash
+VITE_API_URL=https://api.example.com/api npm run build
+```
+
+---
+
+## Demo accounts
+
+`python manage.py seed_demo --flush` creates 12 employees, 6 departments, 18 designations,
+45 days of weekday attendance history, leave requests, a published payroll run, and a
+recruitment pipeline.
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `aarav.sharma@acme.test` | `Admin@12345` |
+| HR | `priya.nair@acme.test` | `Employee@12345` |
+| Manager | `rohan.mehta@acme.test` | `Employee@12345` |
+| Employee | `kabir.singh@acme.test` | `Employee@12345` |
+
+> Change these credentials before exposing the app publicly.
+
+---
+
+## Docker deployment
+
+The compose stack runs PostgreSQL, Django (Gunicorn) and the built React app behind Nginx.
+Nginx proxies `/api`, `/admin`, `/static` and `/media` to the backend and serves the SPA
+with history fallback.
+
+```bash
+# optional overrides
+export SECRET_KEY="a-long-random-string"
+export DEBUG=False
+export WEB_PORT=8080
+export SEED_DEMO=true
+export SEED_DEMO_FLUSH=true
+
+docker compose up --build -d
+docker compose logs -f backend
+```
+
+Open <http://localhost:8080>. On first start the entrypoint waits for PostgreSQL, runs
+migrations and `collectstatic`, then seeds demo data when `SEED_DEMO=true`.
+
+Common commands:
+
+```bash
+docker compose ps
+docker compose exec backend python manage.py createsuperuser
+docker compose exec backend python manage.py seed_demo --flush
+docker compose down            # keep data volumes
+docker compose down -v         # delete database and uploads
+```
+
+Build the images individually if needed:
+
+```bash
+docker build -f docker/Dockerfile.backend -t hrms-backend .
+docker build -f docker/Dockerfile.frontend -t hrms-frontend .
+```
+
+> Docker Desktop (or another daemon) must be running before building. `docker compose config`
+> validates the compose file without a daemon.
+
+---
+
+## Environment variables
+
+Backend (`backend/.env`, see `backend/.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SECRET_KEY` | dev key | Django cryptographic signing key |
+| `DEBUG` | `True` | Debug mode (use `False` in production) |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1,testserver` | Comma-separated hostnames |
+| `DB_ENGINE` | `sqlite` | `sqlite` or `postgres` |
+| `SQLITE_NAME` | `db.sqlite3` | SQLite file name |
+| `DB_NAME` / `DB_USER` / `DB_PASSWORD` | `hrms` | PostgreSQL credentials |
+| `DB_HOST` / `DB_PORT` | `localhost` / `5432` | PostgreSQL location |
+| `ACCESS_TOKEN_MINUTES` | `120` | JWT access token lifetime |
+| `REFRESH_TOKEN_DAYS` | `7` | JWT refresh token lifetime |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,...` | Allowed browser origins |
+| `TIME_ZONE` | `Asia/Kolkata` | Local timezone for attendance |
+| `COMPANY_NAME` | `Acme Corp` | Name shown in the UI/API |
+| `WORK_START_HOUR` | `9` | Start of the working day |
+| `WORK_END_HOUR` | `18` | End of the working day |
+| `LATE_GRACE_MINUTES` | `15` | Minutes after start before "late" |
+| `STANDARD_WORK_HOURS` | `8` | Hours before overtime starts |
+| `OVERTIME_MULTIPLIER` | `1.5` | Overtime pay multiplier |
+| `ANNUAL_LEAVE_QUOTA` | `24` | Default annual leave quota |
+| `LOG_LEVEL` | `INFO` | Root logger level |
+
+Frontend (`frontend/.env`, all optional):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `VITE_API_URL` | `/api` | API base URL baked into the build |
+| `VITE_PROXY_TARGET` | `http://127.0.0.1:8000` | Dev server proxy target |
+| `PORT` | `5173` | Vite dev server port |
+
+---
+
+## API reference
+
+Base URL: `/api/`. All endpoints require `Authorization: Bearer <access>` unless marked
+**public**. List endpoints are paginated (`count`, `next`, `previous`, `results`), support
+`?search=`, `?ordering=` and domain filters, and return `20` rows per page.
+
+### Auth and users
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/auth/login/` | Public. Returns `access`, `refresh`, `user` |
+| `POST` | `/auth/refresh/` | Public. Rotates the refresh token |
+| `POST` | `/auth/register/` | Public. Creates an employee account |
+| `GET` | `/auth/me/` | Current user profile |
+| `PATCH` | `/auth/me/` | Update own profile |
+| `POST` | `/auth/change-password/` | Change password |
+| `GET/POST` | `/users/` | Admin only. List/create users |
+| `GET/PATCH/DELETE` | `/users/{id}/` | Admin only |
+
+### Employees and organisation
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET/POST` | `/employees/` | Directory; create also creates the login |
+| `GET/PATCH/DELETE` | `/employees/{id}/` | Employee detail |
+| `GET` | `/employees/me/` | Current user's employee record |
+| `GET` | `/employees/stats/` | Headcount totals and breakdowns |
+| `GET/POST` | `/departments/` | Departments (write: HR/Admin) |
+| `GET/POST` | `/designations/` | Designations and salary bands |
+| `GET` | `/departments/{id}/` | Department detail |
+
+### Attendance
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET/POST` | `/attendance/` | Records; filters `status`, `employee`, `date__gte`, `date__lte`, `employee__department` |
+| `GET` | `/attendance/today/` | Today's record for the current user |
+| `POST` | `/attendance/check_in/` | Check in for today |
+| `POST` | `/attendance/check_out/` | Check out for today |
+| `GET` | `/attendance/summary/` | Monthly aggregates (`?month=&year=`) |
+| `POST` | `/attendance/bulk_mark/` | HR/Admin: mark a date for employees |
+
+### Leave
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET/POST` | `/leaves/` | Requests; filters `status`, `leave_type`, `employee` |
+| `POST` | `/leaves/{id}/decide/` | Approve/reject (manager or above) |
+| `GET` | `/leaves/balance/` | Per-type quota, used and remaining |
+
+### Payroll
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET/POST` | `/salary-structures/` | HR/Admin salary structures |
+| `POST` | `/salary-structures/bulk_create_default/` | Create defaults from base salary |
+| `GET/POST` | `/payroll-runs/` | HR/Admin monthly runs |
+| `POST` | `/payroll-runs/{id}/generate/` | Calculate payslips |
+| `POST` | `/payroll-runs/{id}/publish/` | Publish and mark payslips paid |
+| `GET` | `/payroll-runs/{id}/payslips/` | Payslips for a run |
+| `GET` | `/payroll-runs/latest/` | Most recent run |
+| `GET` | `/payslips/` | Scoped payslip list (`?year=&month=`) |
+| `GET` | `/payslips/mine/` | Current user's payslips |
+| `GET` | `/payslips/stats/` | Gross/net totals and averages |
+| `POST` | `/payslips/{id}/mark_paid/` | HR/Admin |
+
+### Recruitment
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET/POST` | `/jobs/` | Job postings |
+| `GET` | `/jobs/public/` | **Public** open roles |
+| `GET` | `/jobs/{id}/applications/` | Applications for a job |
+| `GET` | `/jobs/stats/` | Jobs and pipeline summary |
+| `GET/POST` | `/applications/` | Candidate applications |
+| `POST` | `/applications/{id}/move_stage/` | Move stage (optional note) |
+| `POST` | `/applications/{id}/schedule_interview/` | Set interview date + stage |
+| `GET` | `/applications/pipeline/` | Applications grouped by stage |
+
+### Reports and audit
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/reports/dashboard/` | Full dashboard payload |
+| `GET` | `/reports/attendance-trend/` | Daily attendance series (`?days=30`) |
+| `GET` | `/reports/headcount/` | Headcount, joiners/leavers, breakdowns |
+| `GET` | `/reports/payroll-trend/` | Payroll run history |
+| `GET` | `/reports/department-cost/` | Headcount and cost by department |
+| `GET` | `/audit-logs/` | Audit trail (HR/Admin) |
+| `GET` | `/health/` | **Public** health check |
+
+### Example requests
+
+```bash
+# Login
+curl -X POST http://127.0.0.1:8000/api/auth/login/ \
+  -H "Content-Type: application/json" \
+  -d '{"email":"kabir.singh@acme.test","password":"Employee@12345"}'
+
+# Check in
+curl -X POST http://127.0.0.1:8000/api/attendance/check_in/ \
+  -H "Authorization: Bearer $ACCESS"
+
+# Generate payroll
+curl -X POST http://127.0.0.1:8000/api/payroll-runs/1/generate/ \
+  -H "Authorization: Bearer $ACCESS"
+```
+
+---
+
+## Roles and permissions
+
+| Capability | Admin | HR | Manager | Employee |
+| --- | :-: | :-: | :-: | :-: |
+| Dashboard / own profile | ✅ | ✅ | ✅ | ✅ |
+| View employee directory | ✅ | ✅ | ✅ | ✅ |
+| Create/edit/delete employees | ✅ | ✅ | — | — |
+| Departments and designations | ✅ | ✅ | read | read |
+| Check in / out, own attendance | ✅ | ✅ | ✅ | ✅ |
+| View team attendance | ✅ | ✅ | direct reports | own |
+| Bulk mark attendance | ✅ | ✅ | — | — |
+| Raise leave | ✅ | ✅ | ✅ | ✅ |
+| Approve/reject leave | ✅ | ✅ | ✅ (scoped) | — |
+| Salary structures, payroll runs | ✅ | ✅ | — | — |
+| View payslips | ✅ | ✅ | team | own |
+| Job postings and candidates | ✅ | ✅ | ✅ | read |
+| Reports | ✅ | ✅ | ✅ | — |
+| Audit trail | ✅ | ✅ | — | — |
+| User administration | ✅ | — | — | — |
+
+Backend enforcement lives in `config/permissions.py` plus per-view queryset scoping. Frontend
+guards (`ProtectedRoute`, sidebar filtering) are for UX only — every rule is also enforced by
+the API.
+
+---
+
+## Payroll rules
+
+For each active/probation employee in a run:
+
+1. **Components** come from `SalaryStructure` when the monthly gross is greater than zero,
+   otherwise from a **50% basic / 20% HRA / 30% allowances** split of `base_salary`.
+2. **Working days** are weekdays (Mon–Fri) in the run's month.
+3. **Present days** count `PRESENT`, `LATE`, `WFH`, `LEAVE` and half of `HALF_DAY`.
+4. **Loss of pay (LOP)** = working days − present days (never below zero).
+5. **Overtime** = total overtime hours × hourly rate × `OVERTIME_MULTIPLIER`, where the
+   hourly rate is monthly gross ÷ (working days × 8).
+6. **Deductions** = PF (% of basic) + tax (% of monthly gross) + professional tax + LOP amount.
+7. **Net pay** = gross + overtime − deductions, floored at **zero** so a full month of absence
+   can never produce a negative payslip.
+
+Runs move `DRAFT → PROCESSED` on generate and `PROCESSED → PUBLISHED` on publish. Published
+payslips are marked `PAID`; only draft runs may be deleted.
+
+---
+
+## Testing
+
+```bash
+cd backend
+python manage.py test              # 77 tests
+python manage.py test payroll      # one app
+python manage.py test -v 2         # verbose
+```
+
+Coverage includes:
+
+- `accounts` — login, refresh, registration, password change, role restrictions.
+- `employees` — employee profile auto-creation, HR-only creation, directory scoping, stats,
+  department/designation CRUD and salary-band validation.
+- `attendence` — check-in/out rules, late handling, today/summary endpoints, team scoping,
+  bulk marking, leave creation/overlap/approval and attendance sync, balances.
+- `payroll` — working-day maths, component fallback, overtime/half-day handling, payslip
+  amounts, negative-net guard, run lifecycle, scoping, salary structures, reports.
+- `jobs` — posting validation, public endpoint, duplicate applications, stage moves,
+  interview scheduling, pipeline.
+
+Frontend checks:
+
+```bash
+cd frontend
+npm run lint      # oxlint
+npm run build     # production build
+```
+
+---
+
+## Management commands
+
+```bash
+python manage.py seed_demo                 # idempotent demo data
+python manage.py seed_demo --flush         # wipe HRMS data, then reseed
+python manage.py seed_demo --days 90       # longer attendance history
+python manage.py createsuperuser           # Django admin account
+python manage.py makemigrations            # after model changes
+python manage.py migrate
+python manage.py collectstatic             # production static files
+```
+
+---
+
+## Troubleshooting
+
+**Port 8000 is blocked or already in use.**
+Run the API on another port and point the frontend at it:
+
+```powershell
+python manage.py runserver 127.0.0.1:8001
+$env:VITE_PROXY_TARGET='http://127.0.0.1:8001'
 npm run dev
 ```
 
-Frontend runs at: `http://localhost:5173`
+**Frontend opens but API calls fail with 404/ECONNREFUSED.**
+Check `VITE_PROXY_TARGET`, restart Vite after changing it, and confirm
+`http://127.0.0.1:<port>/api/health/` responds.
+
+**Browser shows CORS errors.**
+Add the frontend origin (including port) to `CORS_ALLOWED_ORIGINS` in `backend/.env` and
+restart Django.
+
+**`localhost` works but `127.0.0.1` does not (or vice versa).**
+Vite may bind to IPv6 only. Use the exact URL printed by Vite, or set
+`server.host` in `vite.config.js`.
+
+**Login says "No active account found".**
+Use the email address, not the username. Re-run `seed_demo --flush` if you changed data and
+forgot the demo passwords.
+
+**Attendance shows the wrong day.**
+Set `TIME_ZONE` to your local zone; attendance uses `timezone.localdate()` and late
+detection uses local time.
+
+**Docker build fails with "cannot connect to the Docker daemon".**
+Start Docker Desktop and re-run `docker compose up --build`.
 
 ---
 
-## Deployment (Railway)
+## Further reading
 
-This project is configured for Railway deployment via `railway.json`.
-
-The backend starts with:
-```bash
-cd backend && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
-```
-
-Set these environment variables in your Railway project:
-- `SECRET_KEY`
-- `DEBUG=False`
-- `ALLOWED_HOSTS=your-railway-domain`
-- `DATABASE_URL` (Railway auto-injects PostgreSQL URL)
-- `CORS_ALLOWED_ORIGINS=https://your-frontend-domain`
-
----
-
-## API Endpoints
-
-> Base URL: `http://localhost:8000/api/`
-
-| Method | Endpoint | Description |
-|--------|------------------------|--------------------------|
-| GET | `/employees/` | List all employees |
-| POST | `/employees/` | Create new employee |
-| GET | `/employees/{id}/` | Get employee by ID |
-| PUT | `/employees/{id}/` | Update employee |
-| DELETE | `/employees/{id}/` | Delete employee |
-| GET | `/departments/` | List all departments |
-| POST | `/departments/` | Create new department |
-
----
-
-## Environment Variables Reference
-
-| Variable | Description |
-|--------------------------|----------------------------------------------|
-| `SECRET_KEY` | Django secret key |
-| `DEBUG` | `True` for dev, `False` for production |
-| `ALLOWED_HOSTS` | Comma-separated list of allowed hosts |
-| `DATABASE_URL` | PostgreSQL URL (auto-set by Railway in prod) |
-| `CORS_ALLOWED_ORIGINS` | Frontend origin URLs |
-| `VITE_API_BASE_URL` | Backend API URL used by frontend |
-
----
-
-## Author
-
-**Atul Kumar**
-- GitHub: [@akcodes-py](https://github.com/akcodes-py)
-- LinkedIn: [atul-kumar-365289294](https://linkedin.com/in/atul-kumar-365289294)
-- 
+- [`decision.md`](decision.md) — architecture decision records and trade-offs.
+- [`decision-flow.md`](decision-flow.md) — end-to-end flows, role matrix and ER diagram (Mermaid).
+- [`backend/.env.example`](backend/.env.example) — backend configuration template.
+- [`frontend/.env.example`](frontend/.env.example) — frontend configuration template.

@@ -1,75 +1,190 @@
-from rest_framework import viewsets, filters, status
+import csv
+
+from django.db.models import Count, Q, Sum
+from django.http import HttpResponse
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
 
-from .models import Employee
-from .serializers import EmployeeSerializer, EmployeeListSerializer
-from accounts.permissions import IsAdminRole
+from audits.utils import log_action
+from config.permissions import IsAdminOrHR, IsAdminOrHRorReadOnly
+
+from .models import Department, Designation, Employee
+from .serializers import (
+    DepartmentSerializer,
+    DesignationSerializer,
+    EmployeeListSerializer,
+    EmployeeSerializer,
+)
+
+
+class DepartmentViewSet(viewsets.ModelViewSet):
+    queryset = Department.objects.select_related("head__user").all()
+    serializer_class = DepartmentSerializer
+    permission_classes = [IsAdminOrHRorReadOnly]
+    search_fields = ["name", "code", "description"]
+    ordering_fields = ["name", "code"]
+
+
+class DesignationViewSet(viewsets.ModelViewSet):
+    queryset = Designation.objects.select_related("department").all()
+    serializer_class = DesignationSerializer
+    permission_classes = [IsAdminOrHRorReadOnly]
+    filterset_fields = ["department"]
+    search_fields = ["title", "level"]
+    ordering_fields = ["title", "department__name"]
 
 
 class EmployeeViewSet(viewsets.ModelViewSet):
-    queryset = Employee.objects.select_related('user').all()
-    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    queryset = Employee.objects.select_related(
+        "user", "department", "designation", "manager__user"
+    ).all()
+    permission_classes = [IsAdminOrHRorReadOnly]
+    filterset_fields = ["department", "designation", "status", "employment_type", "manager"]
     search_fields = [
-        'first_name', 'last_name', 'email',
-        'employee_id', 'department', 'designation',
+        "employee_id",
+        "user__first_name",
+        "user__last_name",
+        "user__email",
+        "designation__title",
     ]
-    ordering_fields = ['first_name', 'last_name', 'joining_date', 'department', 'salary', 'created_at']
-    ordering = ['-created_at']
+    ordering_fields = ["employee_id", "date_of_joining", "base_salary", "user__first_name"]
 
     def get_serializer_class(self):
-        if self.action == 'list':
+        if self.action == "list":
             return EmployeeListSerializer
         return EmployeeSerializer
 
-    def get_permissions(self):
-        if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [IsAuthenticated(), IsAdminRole()]
-        return [IsAuthenticated()]
-
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        department = self.request.query_params.get('department')
-        emp_status = self.request.query_params.get('status')
-        if department:
-            queryset = queryset.filter(department=department)
-        if emp_status:
-            queryset = queryset.filter(employment_status=emp_status)
-        return queryset
-
-    @action(detail=False, methods=['get'], url_path='stats', permission_classes=[IsAuthenticated, IsAdminRole])
-    def stats(self, request):
-        """Return aggregate employee statistics for the admin dashboard."""
-        total = Employee.objects.count()
-        active = Employee.objects.filter(employment_status='active').count()
-        inactive = Employee.objects.filter(employment_status='inactive').count()
-        terminated = Employee.objects.filter(employment_status='terminated').count()
-        on_leave = Employee.objects.filter(employment_status='on_leave').count()
-
-        # Department breakdown
-        from django.db.models import Count
-        dept_breakdown = (
-            Employee.objects.values('department')
-            .annotate(count=Count('id'))
-            .order_by('-count')
+    def perform_create(self, serializer):
+        employee = serializer.save()
+        log_action(
+            self.request,
+            action="CREATE",
+            model_name="Employee",
+            object_id=employee.pk,
+            description=f"Onboarded {employee.user.full_name} ({employee.employee_id})",
         )
 
-        return Response({
-            'total': total,
-            'active': active,
-            'inactive': inactive,
-            'terminated': terminated,
-            'on_leave': on_leave,
-            'department_breakdown': list(dept_breakdown),
-        })
+    def perform_update(self, serializer):
+        employee = serializer.save()
+        log_action(
+            self.request,
+            action="UPDATE",
+            model_name="Employee",
+            object_id=employee.pk,
+            description=f"Updated employee {employee.employee_id}",
+        )
 
-    @action(detail=False, methods=['get'], url_path='my-profile', permission_classes=[IsAuthenticated])
-    def my_profile(self, request):
-        """Return the employee profile linked to the current user."""
-        try:
-            employee = request.user.employee_profile
-            serializer = EmployeeSerializer(employee, context={'request': request})
-            return Response(serializer.data)
-        except Employee.DoesNotExist:
-            return Response({'error': 'No employee profile linked to your account.'}, status=404)
+    def perform_destroy(self, instance):
+        log_action(
+            self.request,
+            action="DELETE",
+            model_name="Employee",
+            object_id=instance.pk,
+            description=f"Deleted employee {instance.employee_id}",
+        )
+        instance.user.delete()
+
+    @action(detail=False, methods=["get"])
+    def me(self, request):
+        employee = getattr(request.user, "employee", None)
+        if not employee:
+            return Response(
+                {"detail": "No employee profile linked to this account."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(EmployeeSerializer(employee).data)
+
+    @action(detail=False, methods=["get"])
+    def stats(self, request):
+        qs = self.get_queryset()
+        by_department = list(
+            qs.values("department__name")
+            .annotate(count=Count("id"))
+            .order_by("-count")
+        )
+        by_status = list(qs.values("status").annotate(count=Count("id")))
+        by_type = list(qs.values("employment_type").annotate(count=Count("id")))
+        return Response(
+            {
+                "total": qs.count(),
+                "active": qs.filter(status="ACTIVE").count(),
+                "on_leave": qs.filter(status="ON_LEAVE").count(),
+                "probation": qs.filter(status="PROBATION").count(),
+                "departments": qs.filter(department__isnull=False)
+                .values("department")
+                .distinct()
+                .count(),
+                "payroll_monthly_cost": qs.filter(status="ACTIVE").aggregate(
+                    total=Sum("base_salary")
+                )["total"]
+                or 0,
+                "by_department": by_department,
+                "by_status": by_status,
+                "by_type": by_type,
+            }
+        )
+
+    @action(detail=False, methods=["get"])
+    def org_chart(self, request):
+        top = self.get_queryset().filter(manager__isnull=True)
+        return Response(self._serialize_tree(top))
+
+    def _serialize_tree(self, queryset):
+        nodes = []
+        for employee in queryset:
+            nodes.append(
+                {
+                    "id": employee.id,
+                    "employee_id": employee.employee_id,
+                    "name": employee.user.full_name,
+                    "designation": employee.designation.title
+                    if employee.designation
+                    else None,
+                    "department": employee.department.name if employee.department else None,
+                    "reports": self._serialize_tree(employee.reports.select_related("user")),
+                }
+            )
+        return nodes
+
+    @action(detail=False, methods=["get"])
+    def export(self, request):
+        """Download the employee directory as CSV."""
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="employees.csv"'
+        writer = csv.writer(response)
+        writer.writerow(
+            [
+                "Employee ID",
+                "Name",
+                "Email",
+                "Department",
+                "Designation",
+                "Status",
+                "Type",
+                "Joining Date",
+                "Base Salary",
+            ]
+        )
+        for employee in self.get_queryset():
+            writer.writerow(
+                [
+                    employee.employee_id,
+                    employee.user.full_name,
+                    employee.user.email,
+                    employee.department.name if employee.department else "",
+                    employee.designation.title if employee.designation else "",
+                    employee.status,
+                    employee.employment_type,
+                    employee.date_of_joining,
+                    employee.base_salary,
+                ]
+            )
+        return response
+
+    @action(detail=False, methods=["get"], permission_classes=[IsAdminOrHR])
+    def managers(self, request):
+        managers = self.get_queryset().filter(
+            Q(user__role__in=["MANAGER", "HR", "ADMIN"]) | Q(reports__isnull=False)
+        ).distinct()
+        return Response(EmployeeListSerializer(managers, many=True).data)

@@ -1,39 +1,26 @@
-"""HRMS URL Configuration"""
-from django.contrib import admin
-from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
-from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-    TokenVerifyView,
-)
+from django.contrib import admin
+from django.http import JsonResponse
+from django.urls import include, path
 
-from employees.views import EmployeeViewSet
-from attendance.views import AttendanceViewSet
-from leaves.views import LeaveViewSet
 
-router = DefaultRouter()
-router.register(r'employees', EmployeeViewSet, basename='employee')
-router.register(r'attendance', AttendanceViewSet, basename='attendance')
-router.register(r'leaves', LeaveViewSet, basename='leave')
+def health(_request):
+    return JsonResponse({"status": "ok", "service": "hrms-api", "version": "1.0.0"})
+
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-
-    # JWT Auth
-    path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
-    path('api/token/verify/', TokenVerifyView.as_view(), name='token_verify'),
-
-    # Accounts
-    path('api/accounts/', include('accounts.urls')),
-
-    # REST API
-    path('api/', include(router.urls)),
+    path("admin/", admin.site.urls),
+    path("api/health/", health, name="health"),
+    path("api/", include("accounts.urls")),
+    path("api/", include("employees.urls")),
+    path("api/", include("attendence.urls")),
+    path("api/", include("payroll.urls")),
+    path("api/", include("jobs.urls")),
+    path("api/", include("audits.urls")),
+    path("api/", include("report.urls")),
+    path("api/", include("assistant.urls")),
 ]
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)

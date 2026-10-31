@@ -1,76 +1,108 @@
-from rest_framework import generics, status
+from django.contrib.auth import get_user_model
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated, AllowAny
-from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .models import CustomUser
+from audits.utils import log_action
+from config.permissions import IsAdmin
+
 from .serializers import (
-    UserSerializer,
-    RegisterSerializer,
-    UserUpdateSerializer,
     ChangePasswordSerializer,
+    HRMSTokenObtainPairSerializer,
+    RegisterSerializer,
+    UserSerializer,
 )
-from .permissions import IsAdminRole
+
+User = get_user_model()
 
 
-class RegisterView(generics.CreateAPIView):
-    """Admin-only user registration endpoint."""
-    queryset = CustomUser.objects.all()
-    serializer_class = RegisterSerializer
-    permission_classes = [IsAuthenticated, IsAdminRole]
+class LoginView(TokenObtainPairView):
+    permission_classes = [AllowAny]
+    serializer_class = HRMSTokenObtainPairSerializer
+
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        if response.status_code == 200:
+            log_action(
+                request,
+                action="LOGIN",
+                model_name="User",
+                object_id=response.data.get("user", {}).get("id"),
+                description=f"User {request.data.get('email')} signed in",
+            )
+        return response
 
 
-class MeView(generics.RetrieveUpdateAPIView):
-    """Retrieve or update the currently authenticated user."""
-    permission_classes = [IsAuthenticated]
-
-    def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
-            return UserUpdateSerializer
-        return UserSerializer
-
-    def get_object(self):
-        return self.request.user
-
-
-class LogoutView(APIView):
-    """Blacklist the refresh token to invalidate the session."""
-    permission_classes = [IsAuthenticated]
+class RegisterView(APIView):
+    permission_classes = [AllowAny]
 
     def post(self, request):
-        try:
-            refresh_token = request.data.get('refresh')
-            if not refresh_token:
-                return Response(
-                    {'error': 'Refresh token is required.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            token = RefreshToken(refresh_token)
-            token.blacklist()
-            return Response({'message': 'Successfully logged out.'}, status=status.HTTP_200_OK)
-        except Exception:
-            return Response({'error': 'Invalid or expired token.'}, status=status.HTTP_400_BAD_REQUEST)
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        log_action(
+            request,
+            action="CREATE",
+            model_name="User",
+            object_id=user.pk,
+            description=f"Self registration for {user.email}",
+        )
+        return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+
+
+class MeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(UserSerializer(request.user).data)
+
+    def patch(self, request):
+        serializer = UserSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
 
 
 class ChangePasswordView(APIView):
-    """Allow authenticated users to change their own password."""
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        serializer = ChangePasswordSerializer(data=request.data)
-        if serializer.is_valid():
-            user = request.user
-            if not user.check_password(serializer.validated_data['old_password']):
-                return Response({'error': 'Old password is incorrect.'}, status=status.HTTP_400_BAD_REQUEST)
-            user.set_password(serializer.validated_data['new_password'])
-            user.save()
-            return Response({'message': 'Password changed successfully.'}, status=status.HTTP_200_OK)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"detail": "Password updated successfully."})
 
 
-class UserListView(generics.ListAPIView):
-    """Admin-only: list all users."""
-    queryset = CustomUser.objects.all().order_by('-date_joined')
+class UserViewSet(viewsets.ModelViewSet):
+    queryset = User.objects.all()
     serializer_class = UserSerializer
-    permission_classes = [IsAuthenticated, IsAdminRole]
+    permission_classes = [IsAdmin]
+    search_fields = ["username", "email", "first_name", "last_name"]
+    filterset_fields = ["role", "is_active"]
+    ordering_fields = ["date_joined", "username", "role"]
+
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save(update_fields=["is_active"])
+
+    @action(detail=True, methods=["post"], permission_classes=[IsAdmin])
+    def toggle_active(self, request, pk=None):
+        user = self.get_object()
+        user.is_active = not user.is_active
+        user.save(update_fields=["is_active"])
+        return Response(UserSerializer(user).data)
+
+    @action(detail=False, methods=["get"])
+    def stats(self, request):
+        data = {
+            "total": User.objects.count(),
+            "active": User.objects.filter(is_active=True).count(),
+            "by_role": {
+                role: User.objects.filter(role=role).count()
+                for role, _ in User.Role.choices
+            },
+        }
+        return Response(data)

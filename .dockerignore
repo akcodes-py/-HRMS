@@ -1,0 +1,14 @@
+**/__pycache__
+**/*.pyc
+**/.venv
+**/venv
+**/.env
+**/db.sqlite3
+**/node_modules
+**/dist
+**/.git
+**/.idea
+**/.vscode
+backend/staticfiles
+backend/media
+backend/test-output.txt

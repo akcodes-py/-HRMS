@@ -1,107 +1,95 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { authService } from '../services/authService'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import authApi from '../api/authApi'
+import { tokenStore } from '../api/axios'
 
 const AuthContext = createContext(null)
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem('hrms_user')
-    return stored ? JSON.parse(stored) : null
-  })
-  const [tokens, setTokens] = useState(() => {
-    const stored = localStorage.getItem('hrms_tokens')
-    return stored ? JSON.parse(stored) : null
-  })
-  const [loading, setLoading] = useState(false)
-  const [initializing, setInitializing] = useState(true)
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(() => tokenStore.getUser())
+  const [loading, setLoading] = useState(() => Boolean(tokenStore.getAccess()))
 
-  // On mount, validate stored token by fetching current user
-  useEffect(() => {
-    const init = async () => {
-      if (tokens?.access) {
-        try {
-          const { data } = await authService.me()
-          setUser(data)
-          localStorage.setItem('hrms_user', JSON.stringify(data))
-        } catch {
-          // Token invalid — clear storage
-          clearAuth()
-        }
-      }
-      setInitializing(false)
+  const bootstrap = useCallback(async () => {
+    if (!tokenStore.getAccess()) {
+      setUser(null)
+      setLoading(false)
+      return
     }
-    init()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const clearAuth = () => {
-    setUser(null)
-    setTokens(null)
-    localStorage.removeItem('hrms_tokens')
-    localStorage.removeItem('hrms_user')
-  }
-
-  const login = useCallback(async (username, password) => {
-    setLoading(true)
     try {
-      const { data } = await authService.login({ username, password })
-      const newTokens = { access: data.access, refresh: data.refresh }
-      setTokens(newTokens)
-      localStorage.setItem('hrms_tokens', JSON.stringify(newTokens))
-
-      // Fetch user profile
-      const meResponse = await authService.me()
-      setUser(meResponse.data)
-      localStorage.setItem('hrms_user', JSON.stringify(meResponse.data))
-      return { success: true }
-    } catch (error) {
-      const message =
-        error.response?.data?.detail ||
-        error.response?.data?.non_field_errors?.[0] ||
-        'Invalid username or password.'
-      return { success: false, message }
+      const { data } = await authApi.me()
+      setUser(data)
+      tokenStore.setUser(data)
+    } catch {
+      tokenStore.clear()
+      setUser(null)
     } finally {
       setLoading(false)
     }
   }, [])
 
-  const logout = useCallback(async () => {
-    try {
-      if (tokens?.refresh) {
-        await authService.logout(tokens.refresh)
-      }
-    } catch {
-      // Ignore errors on logout
-    } finally {
-      clearAuth()
-    }
-  }, [tokens])
+  useEffect(() => {
+    bootstrap()
+  }, [bootstrap])
 
-  const isAdmin = () => user?.role === 'admin'
-  const isEmployee = () => user?.role === 'employee'
+  const login = useCallback(async (credentials) => {
+    const { data } = await authApi.login(credentials)
+    tokenStore.setTokens({ access: data.access, refresh: data.refresh })
+    tokenStore.setUser(data.user)
+    setUser(data.user)
+    return data.user
+  }, [])
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        tokens,
-        loading,
-        initializing,
-        login,
-        logout,
-        isAdmin,
-        isEmployee,
-        setUser,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const logout = useCallback(() => {
+    tokenStore.clear()
+    setUser(null)
+  }, [])
+
+  const refreshUser = useCallback(async () => {
+    const { data } = await authApi.me()
+    setUser(data)
+    tokenStore.setUser(data)
+    return data
+  }, [])
+
+  const updateUser = useCallback((patch) => {
+    setUser((current) => {
+      const next = { ...(current || {}), ...patch }
+      tokenStore.setUser(next)
+      return next
+    })
+  }, [])
+
+  const hasRole = useCallback(
+    (...roles) => Boolean(user && roles.includes(user.role)),
+    [user],
   )
+
+  const isAdmin = user?.role === 'ADMIN'
+  const isHR = user?.role === 'HR'
+  const canManage = isAdmin || isHR
+  const isManager = user?.role === 'MANAGER'
+
+  const value = useMemo(
+    () => ({
+      user,
+      loading,
+      login,
+      logout,
+      refreshUser,
+      updateUser,
+      hasRole,
+      isAdmin,
+      isHR,
+      isManager,
+      canManage,
+    }),
+    [user, loading, login, logout, refreshUser, updateUser, hasRole, isAdmin, isHR, isManager, canManage],
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-export const useAuthContext = () => {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuthContext must be used inside <AuthProvider>')
-  return ctx
+export function useAuth() {
+  const context = useContext(AuthContext)
+  if (!context) throw new Error('useAuth must be used within an AuthProvider')
+  return context
 }
-
-export default AuthContext

@@ -1,46 +1,34 @@
-# ──────────────── Python / Django ────────────────
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-env/
+*.egg-info/
 .venv/
 venv/
-ENV/
+env/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+/staticfiles/
+/media/
 .env
 *.log
-db.sqlite3
-media/
-staticfiles/
-*.pot
-*.pyc
-dist/
-build/
-*.egg-info/
 
-# ──────────────── Node / React ────────────────
+# Node / frontend
 node_modules/
 dist/
 .vite/
-.cache/
-*.local
+frontend/.env
+frontend/.env.local
 
-# ──────────────── IDE ────────────────
-.vscode/
+# Docker
+.env.docker
+docker-compose.override.yml
+
+# Tooling
 .idea/
-*.swp
-*.swo
+.vscode/
 .DS_Store
-Thumbs.db
-
-# ──────────────── Env files ────────────────
-.env
-.env.local
-.env.production
-.env.*.local
-
-# ──────────────── Misc ────────────────
-*.bak
-*.tmp
-coverage/
+.pytest_cache/
+.coverage
+htmlcov/
