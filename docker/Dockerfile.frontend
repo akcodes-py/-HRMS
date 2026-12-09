@@ -16,7 +16,8 @@ FROM nginx:1.27-alpine AS runtime
 # Official nginx entrypoint envsubst's templates using defined env vars only
 # (nginx $variables are preserved). BACKEND_HOST defaults to the compose
 # service name; on Railway set it to backend.railway.internal.
-ENV BACKEND_HOST=backend
+ENV BACKEND_HOST=backend \
+    BACKEND_PORT=8000
 COPY docker/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
