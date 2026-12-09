@@ -97,8 +97,24 @@ ASGI_APPLICATION = "config.asgi.application"
 # Database
 # ---------------------------------------------------------------------------
 DB_ENGINE = os.getenv("DB_ENGINE", "sqlite").lower()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
-if DB_ENGINE in {"mysql", "mariadb"}:
+if DATABASE_URL:
+    # PaaS-style connection string (Railway/Heroku): postgres://user:pass@host:port/db
+    from urllib.parse import unquote, urlparse
+
+    _u = urlparse(DATABASE_URL)
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _u.path.lstrip("/"),
+            "USER": unquote(_u.username or ""),
+            "PASSWORD": unquote(_u.password or ""),
+            "HOST": _u.hostname or "localhost",
+            "PORT": str(_u.port or 5432),
+        }
+    }
+elif DB_ENGINE in {"mysql", "mariadb"}:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.mysql",

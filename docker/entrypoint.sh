@@ -8,22 +8,37 @@ import sys
 import time
 
 engine = os.getenv("DB_ENGINE", "sqlite").lower()
-if engine != "postgres":
+database_url = os.getenv("DATABASE_URL", "").strip()
+if not database_url and engine != "postgres":
     print("SQLite selected, skipping database wait.")
     sys.exit(0)
 
 import psycopg
 
+if database_url:
+    from urllib.parse import unquote, urlparse
+
+    _u = urlparse(database_url)
+    conn_kwargs = {
+        "dbname": _u.path.lstrip("/"),
+        "user": unquote(_u.username or ""),
+        "password": unquote(_u.password or ""),
+        "host": _u.hostname or "localhost",
+        "port": str(_u.port or 5432),
+    }
+else:
+    conn_kwargs = {
+        "dbname": os.getenv("DB_NAME", "hrms"),
+        "user": os.getenv("DB_USER", "hrms"),
+        "password": os.getenv("DB_PASSWORD", "hrms"),
+        "host": os.getenv("DB_HOST", "db"),
+        "port": os.getenv("DB_PORT", "5432"),
+    }
+
 attempts = 30
 for attempt in range(1, attempts + 1):
     try:
-        psycopg.connect(
-            dbname=os.getenv("DB_NAME", "hrms"),
-            user=os.getenv("DB_USER", "hrms"),
-            password=os.getenv("DB_PASSWORD", "hrms"),
-            host=os.getenv("DB_HOST", "db"),
-            port=os.getenv("DB_PORT", "5432"),
-        ).close()
+        psycopg.connect(**conn_kwargs).close()
         print("Database is ready.")
         break
     except Exception as exc:  # pragma: no cover - container bootstrap
