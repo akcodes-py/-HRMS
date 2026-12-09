@@ -96,6 +96,21 @@ class AuthenticationTests(APITestCase):
         self.employee.refresh_from_db()
         self.assertTrue(self.employee.check_password("NewStrong@123"))
 
+    def test_logout_blacklists_refresh_token(self):
+        login = self.client.post(
+            reverse("login"),
+            {"email": "employee@example.com", "password": "Employee@123"},
+            format="json",
+        )
+        refresh = login.data["refresh"]
+        self.client.force_authenticate(self.employee)
+        response = self.client.post(reverse("logout"), {"refresh": refresh}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_205_RESET_CONTENT)
+
+        self.client.force_authenticate()
+        response = self.client.post(reverse("token-refresh"), {"refresh": refresh}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_only_admin_can_list_users(self):
         self.client.force_authenticate(self.employee)
         response = self.client.get(reverse("user-list"))

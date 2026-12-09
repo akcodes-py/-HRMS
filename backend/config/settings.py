@@ -5,6 +5,7 @@ Environment driven through a `.env` file (see `.env.example`).
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -45,6 +46,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     # third party
     "rest_framework",
+    "rest_framework_simplejwt.token_blacklist",
+    "drf_spectacular",
     "corsheaders",
     "django_filters",
     # local apps
@@ -172,6 +175,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "config.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 20,
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_CLASSES": ("rest_framework.throttling.AnonRateThrottle",),
     "DEFAULT_THROTTLE_RATES": {
         "anon": "120/min",
@@ -183,7 +187,7 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(os.getenv("ACCESS_TOKEN_MINUTES", "120"))),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=int(os.getenv("REFRESH_TOKEN_DAYS", "7"))),
     "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": False,
+    "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
@@ -233,6 +237,32 @@ NATT_AI = {
     "MAX_TOOL_ROUNDS": int(os.getenv("NATT_AI_MAX_TOOL_ROUNDS", "6")),
     "CURRENCY": os.getenv("NATT_AI_CURRENCY", "INR"),
 }
+
+# ---------------------------------------------------------------------------
+# n8n automation (outbound events + inbound webhook)
+# ---------------------------------------------------------------------------
+# Outbound: when N8N_WEBHOOK_URL is set, domain events (leave decided,
+# payroll published, ...) are POSTed there, HMAC-signed when a secret is set.
+# Inbound: n8n calls POST /api/integrations/n8n/ with the shared secret.
+# Both are no-ops/disabled when unset, so local runs need no n8n instance.
+N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "").strip()
+N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET", "").strip()
+N8N_TIMEOUT_SECONDS = float(os.getenv("N8N_TIMEOUT", "5"))
+
+# ---------------------------------------------------------------------------
+# OpenAPI (drf-spectacular) — served at /api/schema/ and /api/docs/
+# ---------------------------------------------------------------------------
+SPECTACULAR_SETTINGS = {
+    "TITLE": "HRMS API",
+    "DESCRIPTION": "Human Resource Management System API (see README.md).",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+}
+
+# Tests create many users; the default PBKDF2 hasher dominates suite time
+# (~148s for 77 tests). Use the fast MD5 hasher for test runs only.
+if "test" in sys.argv:
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 LOGGING = {
     "version": 1,

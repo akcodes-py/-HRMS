@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from audits.utils import log_action
 from config.permissions import IsManagerOrAbove
+from integrations.n8n import emit_event
 from employees.models import Employee
 
 from . import services
@@ -100,6 +101,16 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             object_id=record.pk,
             description=f"{employee.employee_id} checked in",
         )
+        emit_event(
+            "attendance.checked_in",
+            {
+                "employee_id": employee.employee_id,
+                "email": employee.user.email,
+                "date": str(record.date),
+                "check_in": record.check_in.isoformat() if record.check_in else None,
+                "is_late": record.is_late,
+            },
+        )
         return Response(AttendanceSerializer(record).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -112,6 +123,16 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             model_name="Attendance",
             object_id=record.pk,
             description=f"{employee.employee_id} checked out",
+        )
+        emit_event(
+            "attendance.checked_out",
+            {
+                "employee_id": employee.employee_id,
+                "email": employee.user.email,
+                "date": str(record.date),
+                "worked_hours": str(record.worked_hours),
+                "overtime_hours": str(record.overtime_hours),
+            },
         )
         return Response(AttendanceSerializer(record).data)
 
@@ -177,6 +198,10 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             model_name="Attendance",
             description=f"Bulk marked {status_value} for {created} employees on {day}",
         )
+        emit_event(
+            "attendance.bulk_marked",
+            {"date": str(day), "status": status_value, "created": created},
+        )
         return Response({"created": created, "date": day, "status": status_value})
 
 
@@ -207,12 +232,24 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
             employee = getattr(user, "employee", None)
         if not employee:
             raise ValidationError({"employee": "An employee must be specified."})
-        serializer.save(employee=employee)
+        leave = serializer.save(employee=employee)
         log_action(
             self.request,
             action="CREATE",
             model_name="LeaveRequest",
             description=f"Leave request created for {employee.employee_id}",
+        )
+        emit_event(
+            "leave.requested",
+            {
+                "leave_id": leave.pk,
+                "employee_id": employee.employee_id,
+                "email": employee.user.email,
+                "leave_type": leave.leave_type,
+                "start_date": str(leave.start_date),
+                "end_date": str(leave.end_date),
+                "days": leave.days,
+            },
         )
 
     @action(detail=True, methods=["post"], permission_classes=[IsManagerOrAbove])
@@ -233,6 +270,19 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
             object_id=leave.pk,
             description=f"Leave {leave.status.lower()} for {leave.employee.employee_id}",
         )
+        emit_event(
+            f"leave.{leave.status.lower()}",
+            {
+                "leave_id": leave.pk,
+                "employee_id": leave.employee.employee_id,
+                "email": leave.employee.user.email,
+                "leave_type": leave.leave_type,
+                "start_date": str(leave.start_date),
+                "end_date": str(leave.end_date),
+                "reviewed_by": request.user.email,
+                "review_comment": leave.review_comment,
+            },
+        )
         return Response(LeaveRequestSerializer(leave).data)
 
     @action(detail=True, methods=["post"])
@@ -245,6 +295,17 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
             model_name="LeaveRequest",
             object_id=leave.pk,
             description=f"Leave cancelled for {leave.employee.employee_id}",
+        )
+        emit_event(
+            "leave.cancelled",
+            {
+                "leave_id": leave.pk,
+                "employee_id": leave.employee.employee_id,
+                "email": leave.employee.user.email,
+                "leave_type": leave.leave_type,
+                "start_date": str(leave.start_date),
+                "end_date": str(leave.end_date),
+            },
         )
         return Response(LeaveRequestSerializer(leave).data)
 

@@ -17,6 +17,7 @@ deployed with Docker + PostgreSQL.
 - [Project structure](#project-structure)
 - [Quick start (local)](#quick-start-local)
 - [Demo accounts](#demo-accounts)
+- [n8n automation](#n8n-automation)
 - [Docker deployment](#docker-deployment)
 - [Environment variables](#environment-variables)
 - [API reference](#api-reference)
@@ -82,6 +83,25 @@ deployed with Docker + PostgreSQL.
 - Kanban-style stages: APPLIED → SCREENING → INTERVIEW → OFFER → HIRED / REJECTED.
 - Move stage, schedule interviews, star ratings, pipeline and stats endpoints.
 
+### AI assistant (Natt AI)
+- Private per-user chat threads (`Conversation`/`Message`) backed by Groq.
+- Role-scoped tools: the assistant can only query data the signed-in role may see.
+- Gracefully disabled (503) until `GROQ_API_KEY` is set; retention pruning included.
+
+### Automation (n8n)
+- **Outbound:** domain events are POSTed to `N8N_WEBHOOK_URL` (HMAC-signed when
+  `N8N_WEBHOOK_SECRET` is set): `leave.requested/approved/rejected/cancelled`,
+  `payroll.generated/published`, `attendance.checked_in/checked_out/bulk_marked`,
+  `job.application_received/stage_changed`, `employee.created`, `user.registered`.
+  Emission never breaks the request that triggered it and is a no-op when unset.
+- **Inbound:** `POST /api/integrations/n8n/` with the shared secret (no user JWT
+  needed) supports `ping`, `missing_attendance`, `bulk_mark_attendance`,
+  `dashboard_summary` — e.g. a scheduled n8n workflow that reminds HR who hasn't
+  checked in, or auto-marks absences.
+- Importable templates live in `n8n/workflows/` (`hrms-events.json`,
+  `hrms-daily-attendance-reminder.json`); replace the placeholder notify URL and
+  webhook secret, then activate. See [n8n automation](#n8n-automation).
+
 ### Reports and audit
 - Dashboard aggregation, attendance trend, headcount, payroll trend, department cost.
 - Audit log for every create/update/delete and domain action (approve, generate, publish).
@@ -102,7 +122,10 @@ deployed with Docker + PostgreSQL.
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
 | HTTP | Axios with JWT refresh interceptor |
 | Server | Gunicorn (container), Nginx (static + reverse proxy) |
-| Tests | Django `APITestCase` — 77 tests covering all apps |
+| AI assistant | Groq (`groq` SDK) — "Natt AI" chat with role-scoped tools |
+| Automation | n8n (webhook events out, secret-authenticated webhook in) |
+| API docs | `drf-spectacular` OpenAPI at `/api/schema/` + Swagger at `/api/docs/` |
+| Tests | Django `APITestCase` — 98 tests covering all apps |
 
 ---
 
@@ -117,6 +140,8 @@ HRMS/
 │   ├── payroll/             # SalaryStructure, PayrollRun, Payslip, services.py
 │   ├── jobs/                # JobPosting, JobApplication
 │   ├── audits/              # AuditLog model, middleware, utils.log_action
+│   ├── assistant/           # Natt AI (Groq) conversations, agent, tools
+│   ├── integrations/        # n8n outbound events + inbound webhook
 │   ├── report/              # dashboard and analytics APIViews
 │   ├── config/              # settings, urls, permissions, pagination
 │   ├── requirements.txt
@@ -134,6 +159,7 @@ HRMS/
 │   ├── Dockerfile.frontend
 │   ├── entrypoint.sh
 │   └── nginx.conf
+├── n8n/workflows/           # importable n8n workflow templates
 ├── docker-compose.yml
 ├── decision.md              # architecture decision records
 └── decision-flow.md         # Mermaid flows and role matrix
@@ -236,9 +262,33 @@ recruitment pipeline.
 
 ---
 
+## n8n automation
+
+The Compose stack includes an `n8n` service on port **5678**
+(`http://localhost:5678`). The backend posts events to
+`http://n8n:5678/webhook/hrms-events` inside the Docker network.
+
+1. Set a shared secret: `N8N_WEBHOOK_SECRET=<long-random>` (and
+   `N8N_ENCRYPTION_KEY` for n8n itself) in the environment / `.env`.
+2. `docker compose up --build -d`, open `http://localhost:5678`, create the
+   owner account.
+3. Import `n8n/workflows/hrms-events.json` (Workflows → Import from File),
+   replace the placeholder notify URL in the **Notify Channel** node with your
+   Slack/Teams/email webhook, and **Activate** the workflow. The webhook path
+   must stay `hrms-events` (n8n allows only one active webhook per path).
+4. Optionally import `hrms-daily-attendance-reminder.json`: set the
+   `X-HRMS-Webhook-Secret` header value to your secret and a notify URL.
+   It runs weekdays at 09:30, asks HRMS who hasn't checked in, and notifies
+   only when someone is missing.
+5. Verify: approve a leave request in HRMS and watch the n8n execution log.
+
+Local (non-Docker) n8n: run n8n yourself and set
+`N8N_WEBHOOK_URL=http://localhost:5678/webhook/hrms-events` in `backend/.env`.
+
 ## Docker deployment
 
-The compose stack runs PostgreSQL, Django (Gunicorn) and the built React app behind Nginx.
+The compose stack runs PostgreSQL, Django (Gunicorn), the built React app behind
+Nginx, and n8n automation on port 5678 (see [n8n automation](#n8n-automation)).
 Nginx proxies `/api`, `/admin`, `/static` and `/media` to the backend and serves the SPA
 with history fallback.
 
@@ -304,6 +354,10 @@ Backend (`backend/.env`, see `backend/.env.example`):
 | `OVERTIME_MULTIPLIER` | `1.5` | Overtime pay multiplier |
 | `ANNUAL_LEAVE_QUOTA` | `24` | Default annual leave quota |
 | `LOG_LEVEL` | `INFO` | Root logger level |
+| `N8N_WEBHOOK_URL` | *(empty = disabled)* | n8n webhook receiving HRMS events |
+| `N8N_WEBHOOK_SECRET` | *(empty)* | Shared secret: signs outbound events, authenticates inbound calls |
+| `N8N_TIMEOUT` | `5` | Seconds to wait for n8n to accept an event |
+| `GROQ_API_KEY` | *(empty = assistant disabled)* | Natt AI (Groq) API key |
 
 Frontend (`frontend/.env`, all optional):
 
@@ -326,7 +380,8 @@ Base URL: `/api/`. All endpoints require `Authorization: Bearer <access>` unless
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `POST` | `/auth/login/` | Public. Returns `access`, `refresh`, `user` |
-| `POST` | `/auth/refresh/` | Public. Rotates the refresh token |
+| `POST` | `/auth/refresh/` | Public. Rotates the refresh token (old one blacklisted) |
+| `POST` | `/auth/logout/` | Blacklists the refresh token (server-side revocation) |
 | `POST` | `/auth/register/` | Public. Creates an employee account |
 | `GET` | `/auth/me/` | Current user profile |
 | `PATCH` | `/auth/me/` | Update own profile |
@@ -405,6 +460,19 @@ Base URL: `/api/`. All endpoints require `Authorization: Bearer <access>` unless
 | `GET` | `/reports/department-cost/` | Headcount and cost by department |
 | `GET` | `/audit-logs/` | Audit trail (HR/Admin) |
 | `GET` | `/health/` | **Public** health check |
+| `GET` | `/schema/` | OpenAPI 3 schema (drf-spectacular) |
+| `GET` | `/docs/` | Swagger UI |
+
+### n8n integration
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `POST` | `/integrations/n8n/` | Inbound webhook (secret/HMAC auth). Actions: `ping`, `missing_attendance`, `bulk_mark_attendance`, `dashboard_summary` |
+
+Outbound events are delivered to `N8N_WEBHOOK_URL` with headers
+`X-HRMS-Event: <event>` and `X-HRMS-Signature: sha256=<hmac>` (when a secret is set).
+Inbound calls authenticate with `X-HRMS-Webhook-Secret` or the same HMAC signature
+over the raw body. Both directions are disabled until configured.
 
 ### Example requests
 
@@ -475,7 +543,7 @@ payslips are marked `PAID`; only draft runs may be deleted.
 
 ```bash
 cd backend
-python manage.py test              # 77 tests
+python manage.py test              # 98 tests
 python manage.py test payroll      # one app
 python manage.py test -v 2         # verbose
 ```
@@ -491,6 +559,11 @@ Coverage includes:
   amounts, negative-net guard, run lifecycle, scoping, salary structures, reports.
 - `jobs` — posting validation, public endpoint, duplicate applications, stage moves,
   interview scheduling, pipeline.
+- `assistant` — status endpoint, unconfigured-chat 503, conversation privacy.
+- `integrations` — n8n event signing/delivery/failure-swallowing, inbound webhook
+  auth and actions, workflow-template validity.
+- Leave cancellation of approved requests reverts `LEAVE` attendance rows;
+  logout blacklists the refresh token.
 
 Frontend checks:
 

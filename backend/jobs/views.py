@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from audits.utils import log_action
 from config.permissions import IsAdminOrHRorReadOnly
+from integrations.n8n import emit_event
 
 from .models import JobApplication, JobPosting
 from .serializers import (
@@ -79,6 +80,16 @@ class JobApplicationViewSet(viewsets.ModelViewSet):
             object_id=application.pk,
             description=f"Application from {application.candidate_name} for {application.job.title}",
         )
+        emit_event(
+            "job.application_received",
+            {
+                "application_id": application.pk,
+                "job_id": application.job_id,
+                "job_title": application.job.title,
+                "candidate_name": application.candidate_name,
+                "candidate_email": application.email,
+            },
+        )
 
     @action(detail=True, methods=["post"])
     def move_stage(self, request, pk=None):
@@ -96,6 +107,16 @@ class JobApplicationViewSet(viewsets.ModelViewSet):
             model_name="JobApplication",
             object_id=application.pk,
             description=f"{application.candidate_name} moved to {application.stage}",
+        )
+        emit_event(
+            "job.application_stage_changed",
+            {
+                "application_id": application.pk,
+                "job_title": application.job.title,
+                "candidate_name": application.candidate_name,
+                "candidate_email": application.email,
+                "stage": application.stage,
+            },
         )
         return Response(JobApplicationSerializer(application).data)
 

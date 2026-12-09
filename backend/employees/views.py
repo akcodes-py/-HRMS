@@ -8,6 +8,7 @@ from rest_framework.response import Response
 
 from audits.utils import log_action
 from config.permissions import IsAdminOrHR, IsAdminOrHRorReadOnly
+from integrations.n8n import emit_event
 
 from .models import Department, Designation, Employee
 from .serializers import (
@@ -63,6 +64,15 @@ class EmployeeViewSet(viewsets.ModelViewSet):
             model_name="Employee",
             object_id=employee.pk,
             description=f"Onboarded {employee.user.full_name} ({employee.employee_id})",
+        )
+        emit_event(
+            "employee.created",
+            {
+                "employee_id": employee.employee_id,
+                "name": employee.user.full_name,
+                "email": employee.user.email,
+                "department": employee.department.name if employee.department else None,
+            },
         )
 
     def perform_update(self, serializer):

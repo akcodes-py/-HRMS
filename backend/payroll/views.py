@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from audits.utils import log_action
 from config.permissions import IsAdminOrHR
+from integrations.n8n import emit_event
 from employees.models import Employee
 
 from .models import PayrollRun, Payslip, SalaryStructure
@@ -78,6 +79,16 @@ class PayrollRunViewSet(viewsets.ModelViewSet):
             description=f"Payroll generated for {run.month:02d}/{run.year}",
             metadata={"net": str(run.total_net), "employees": run.payslips.count()},
         )
+        emit_event(
+            "payroll.generated",
+            {
+                "payroll_run_id": run.pk,
+                "month": run.month,
+                "year": run.year,
+                "total_net": str(run.total_net),
+                "payslips": run.payslips.count(),
+            },
+        )
         return Response(PayrollRunSerializer(run).data)
 
     @action(detail=True, methods=["post"])
@@ -94,6 +105,16 @@ class PayrollRunViewSet(viewsets.ModelViewSet):
             model_name="PayrollRun",
             object_id=run.pk,
             description=f"Payroll published for {run.month:02d}/{run.year}",
+        )
+        emit_event(
+            "payroll.published",
+            {
+                "payroll_run_id": run.pk,
+                "month": run.month,
+                "year": run.year,
+                "total_net": str(run.total_net),
+                "payslips": run.payslips.count(),
+            },
         )
         return Response(PayrollRunSerializer(run).data)
 

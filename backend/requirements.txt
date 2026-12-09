@@ -3,6 +3,7 @@ djangorestframework>=3.16,<4.0
 djangorestframework-simplejwt>=5.4,<6.0
 django-cors-headers>=4.7,<5.0
 django-filter>=25.1
+drf-spectacular>=0.28,<0.30
 python-dotenv>=1.0
 Pillow>=11.0
 PyMySQL>=1.1

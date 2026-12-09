@@ -1,13 +1,16 @@
 from django.contrib.auth import get_user_model
-from rest_framework import status, viewsets
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from audits.utils import log_action
 from config.permissions import IsAdmin
+from integrations.n8n import emit_event
 
 from .serializers import (
     ChangePasswordSerializer,
@@ -36,8 +39,36 @@ class LoginView(TokenObtainPairView):
         return response
 
 
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField(required=False, allow_blank=True)
+
+
+class LogoutView(APIView):
+    """Blacklist the refresh token so it cannot be reused after logout."""
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = LogoutSerializer
+
+    def post(self, request):
+        refresh = request.data.get("refresh")
+        if refresh:
+            try:
+                RefreshToken(refresh).blacklist()
+            except TokenError:
+                pass  # already invalid/rotated; logout still succeeds
+        log_action(
+            request,
+            action="LOGOUT",
+            model_name="User",
+            object_id=request.user.pk,
+            description=f"User {request.user.email} signed out",
+        )
+        return Response(status=status.HTTP_205_RESET_CONTENT)
+
+
 class RegisterView(APIView):
     permission_classes = [AllowAny]
+    serializer_class = RegisterSerializer
 
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
@@ -50,11 +81,13 @@ class RegisterView(APIView):
             object_id=user.pk,
             description=f"Self registration for {user.email}",
         )
+        emit_event("user.registered", {"user_id": user.pk, "email": user.email, "role": user.role})
         return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = UserSerializer
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
@@ -68,6 +101,7 @@ class MeView(APIView):
 
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = ChangePasswordSerializer
 
     def post(self, request):
         serializer = ChangePasswordSerializer(data=request.data, context={"request": request})

@@ -35,6 +35,8 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
       SEED_DEMO: ${SEED_DEMO:-true}
       SEED_DEMO_FLUSH: ${SEED_DEMO_FLUSH:-true}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/hrms-events}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-}
     volumes:
       - media:/app/media
       - static:/app/staticfiles
@@ -61,7 +63,25 @@ services:
       - backend
     restart: unless-stopped
 
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: ${N8N_PUBLIC_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${TIME_ZONE:-Asia/Kolkata}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change-me-set-a-long-random-key}
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - backend
+    restart: unless-stopped
+
 volumes:
   pgdata:
   media:
   static:
+  n8n_data:

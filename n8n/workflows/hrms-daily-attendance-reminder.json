@@ -1,0 +1,80 @@
+{
+  "name": "HRMS Daily Attendance Reminder",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "30 9 * * 1-5" }
+          ]
+        }
+      },
+      "id": "11111111-1111-4111-8111-111111111114",
+      "name": "Weekdays 09:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://backend:8000/api/integrations/n8n/",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-HRMS-Webhook-Secret", "value": "REPLACE_WITH_N8N_WEBHOOK_SECRET" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"missing_attendance\"}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "22222222-2222-4222-8222-222222222225",
+      "name": "Ask HRMS Who Is Missing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json || {};\nif (!data.count) return [];\nconst names = (data.missing || []).map((m) => `${m.employee_id} ${m.name}`).join(', ');\nreturn [{ json: { text: `${data.count} employee(s) have not checked in today: ${names}` } }];"
+      },
+      "id": "33333333-3333-4333-8333-333333333336",
+      "name": "Format Reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://example.com/replace-with-slack-or-teams-webhook",
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Notify HR Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Weekdays 09:30": {
+      "main": [[{ "node": "Ask HRMS Who Is Missing", "type": "main", "index": 0 }]]
+    },
+    "Ask HRMS Who Is Missing": {
+      "main": [[{ "node": "Format Reminder", "type": "main", "index": 0 }]]
+    },
+    "Format Reminder": {
+      "main": [[{ "node": "Notify HR Channel", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "pinData": {}
+}

@@ -38,7 +38,13 @@ export function AuthProvider({ children }) {
     return data.user
   }, [])
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    // Revoke the refresh token server-side (best effort), then clear locally.
+    try {
+      await authApi.logout(tokenStore.getRefresh())
+    } catch {
+      // Token may already be expired/rotated; local logout still proceeds.
+    }
     tokenStore.clear()
     setUser(null)
   }, [])

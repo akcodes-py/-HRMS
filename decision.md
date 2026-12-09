@@ -393,7 +393,7 @@ routing, permissions, serializers and services together. Cover happy paths, perm
 validation failures, scoping and state transitions. Run against a temporary test database.
 
 **Consequences.**
-- 77 tests currently pass (`python manage.py test`).
+- 98 tests currently pass (`python manage.py test`, ~2s with the test-only fast password hasher).
 - The suite already caught a real defect: `bulk_create_default` multiplied `Decimal` by `float`
   and returned HTTP 500; it now uses `Decimal` factors.
 - Tests create their own users, so the employee-profile signal is exercised implicitly.
@@ -427,21 +427,70 @@ and the SPA needs history fallback plus API proxying on one origin.
 
 ---
 
+## ADR-020 — n8n automation via signed outbound events and a secret-authenticated inbound webhook
+
+**Status:** Accepted
+
+**Context.** Notifications and scheduled HR chores (remind who hasn't checked in,
+announce payroll, chase new applications) should not be hard-coded into the HRMS.
+n8n is the automation layer; it must never hold user credentials.
+
+**Decision.** Two directions, both disabled until configured:
+- **Outbound:** `integrations.n8n.emit_event()` POSTs domain events
+  (`leave.*`, `payroll.*`, `attendance.*`, `job.*`, `employee.created`,
+  `user.registered`) to `N8N_WEBHOOK_URL`, HMAC-signed with
+  `N8N_WEBHOOK_SECRET` when set. Emission never raises (same contract as audit
+  logging) and is a no-op without a URL.
+- **Inbound:** `POST /api/integrations/n8n/` authenticates by HMAC signature or
+  `X-HRMS-Webhook-Secret` header and exposes an allowlist of actions
+  (`ping`, `missing_attendance`, `bulk_mark_attendance`, `dashboard_summary`).
+- Importable workflow templates live in `n8n/workflows/`; Compose runs n8n on
+  port 5678 with the backend pointed at `http://n8n:5678/webhook/hrms-events`.
+
+**Consequences.**
+- HRMS stays notification-agnostic; Slack/email routing lives in n8n.
+- n8n needs no JWT/user account in HRMS.
+- One active webhook per path in n8n, so a single combined `hrms-events`
+  workflow routes all event types instead of one workflow per event.
+
+---
+
+## ADR-021 — Refresh-token blacklist on rotation and logout
+
+**Status:** Accepted (extends ADR-004)
+
+**Context.** ADR-004 left server-side revocation to a future step: logout was
+client-side only and rotated refresh tokens stayed valid until expiry.
+
+**Decision.** Install `rest_framework_simplejwt.token_blacklist`, set
+`BLACKLIST_AFTER_ROTATION=True`, and add `POST /auth/logout/` which blacklists
+the presented refresh token. The React client calls it (best effort) before
+clearing local storage.
+
+**Consequences.**
+- A logged-out or rotated refresh token can no longer be replayed.
+- Requires running `migrate` (blacklist tables) on existing databases.
+- Access tokens still live until their short expiry; refresh tokens are no
+  longer readable-by-JS-only concern mitigated further by HttpOnly cookies
+  (still future work).
+
+---
+
 ## Known limitations and future work
 
 | Area | Limitation | Suggested next step |
 | --- | --- | --- |
-| Auth | Refresh tokens in `localStorage`, no revocation list | `HttpOnly` cookies, SimpleJWT blacklist, CSP |
+| Auth | Refresh tokens in `localStorage` (blacklist on rotation/logout done, ADR-021) | `HttpOnly` cookies, CSP |
 | Attendance | Day shifts only; no overnight or multiple shifts | Shift model with expected start/end and cross-midnight handling |
-| Leave | Cancelling approved leave does not revert attendance | Store previous attendance state and restore on cancel |
+| Leave | ~~Cancelling approved leave does not revert attendance~~ **Fixed:** cancel deletes `LEAVE` rows with no check-in/out | Store previous attendance state for partial-day leave |
 | Payroll | Flat tax %, no arrears, bonuses, reimbursements | Tax slabs, adjustment lines, payslip PDF, bank export |
 | Payroll | Long runs are synchronous | Celery/RQ worker with progress reporting |
-| Notifications | No email/in-app alerts for approvals or payslips | Email templates + notification model |
+| Notifications | ~~No alerts~~ **Done via n8n webhooks (ADR-020)**; no in-app notification model | In-app notification model if needed |
 | Recruitment | Resumes stored as URLs only | File uploads to media/S3 with validation |
 | Reporting | Company-wide aggregates visible to managers | Team-scoped report querysets |
 | Audit | Application-level append-only, no retention policy | Immutable storage/export and archival |
 | Multi-tenancy | Single company per deployment | Tenant model and scoped querysets |
-| API contract | Hand-written docs | `drf-spectacular` OpenAPI schema + generated client |
+| API contract | ~~Hand-written docs~~ **Done:** `drf-spectacular` at `/api/schema/` + `/api/docs/` (plain `APIView`s without serializers are skipped) | Generated client |
 | i18n | English only | Django/React translation layers |
 
 ---
@@ -469,3 +518,5 @@ and the SPA needs history fallback plus API proxying on one origin.
 | 017 | Idempotent demo seeder | Evaluable out of the box |
 | 018 | API-level tests | Prove flows and permissions work |
 | 019 | Docker + Nginx | Reproducible production deployment |
+| 020 | n8n signed events + secret webhook | Automation without embedding notifications |
+| 021 | JWT blacklist on rotation/logout | Server-side token revocation |

@@ -114,9 +114,27 @@ def decide_leave(leave, reviewer, decision, comment=""):
     return leave
 
 
+@transaction.atomic
 def cancel_leave(leave):
-    if leave.status != LeaveRequest.Status.PENDING:
-        raise ValidationError("Only pending requests can be cancelled.")
+    """Cancel a pending or approved request.
+
+    Cancelling an approved request reverts the ``LEAVE`` attendance rows
+    written on approval: rows for the range that carry no check-in/out are
+    deleted (back to "not marked"). Rows where the employee actually
+    attended are left untouched.
+    """
+    if leave.status not in {LeaveRequest.Status.PENDING, LeaveRequest.Status.APPROVED}:
+        raise ValidationError("Only pending or approved requests can be cancelled.")
+    was_approved = leave.status == LeaveRequest.Status.APPROVED
     leave.status = LeaveRequest.Status.CANCELLED
     leave.save(update_fields=["status", "updated_at"])
+    if was_approved:
+        Attendance.objects.filter(
+            employee=leave.employee,
+            date__gte=leave.start_date,
+            date__lte=leave.end_date,
+            status=Attendance.Status.LEAVE,
+            check_in__isnull=True,
+            check_out__isnull=True,
+        ).delete()
     return leave

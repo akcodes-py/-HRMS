@@ -308,3 +308,46 @@ class LeaveTests(APITestCase):
         response = self.client.get(reverse("leave-list"))
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["employee_code"], self.worker.employee.employee_id)
+
+
+class LeaveCancelRevertTests(APITestCase):
+    def setUp(self):
+        self.worker = make_user("worker@example.com")
+        self.hr = make_user("hr@example.com", User.Role.HR)
+        self.start = timezone.localdate() + timedelta(days=1)
+        self.leave = LeaveRequest.objects.create(
+            employee=self.worker.employee,
+            leave_type="CASUAL",
+            start_date=self.start,
+            end_date=self.start + timedelta(days=1),
+            reason="Trip",
+        )
+
+    def test_cancelling_approved_leave_reverts_attendance(self):
+        self.client.force_authenticate(self.hr)
+        response = self.client.post(
+            reverse("leave-decide", args=[self.leave.pk]),
+            {"status": "APPROVED"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(
+            Attendance.objects.filter(employee=self.worker.employee, status=Attendance.Status.LEAVE).count(),
+            2,
+        )
+
+        self.client.force_authenticate(self.worker)
+        response = self.client.post(reverse("leave-cancel", args=[self.leave.pk]))
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data["status"], "CANCELLED")
+        self.assertEqual(
+            Attendance.objects.filter(employee=self.worker.employee, status=Attendance.Status.LEAVE).count(),
+            0,
+        )
+
+    def test_cancelling_rejected_leave_is_rejected(self):
+        self.leave.status = LeaveRequest.Status.REJECTED
+        self.leave.save()
+        self.client.force_authenticate(self.worker)
+        response = self.client.post(reverse("leave-cancel", args=[self.leave.pk]))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

@@ -55,6 +55,7 @@ class ChatView(APIView):
     """One Natt AI turn: send a message, get the agent's reply."""
 
     permission_classes = [IsAuthenticated]
+    serializer_class = ChatRequestSerializer
     throttle_classes = [NattAIThrottle]
 
     def post(self, request):
