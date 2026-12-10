@@ -28,6 +28,15 @@ def webhook_url():
     return getattr(settings, "N8N_WEBHOOK_URL", "") or ""
 
 
+def webhook_urls():
+    """All configured webhook URLs (comma-separated in N8N_WEBHOOK_URL).
+
+    Multiple URLs let specialised workflows (e.g. an AI leave assistant on
+    its own path) subscribe alongside the general HRMS Events workflow.
+    """
+    return [url.strip() for url in webhook_url().split(",") if url.strip()]
+
+
 def webhook_secret():
     return getattr(settings, "N8N_WEBHOOK_SECRET", "") or ""
 
@@ -60,18 +69,24 @@ def _send(url, body: bytes, headers: dict):
 
 
 def emit_event(event, data=None) -> bool:
-    """POST a domain event to n8n. Returns True only if delivered."""
-    url = webhook_url()
-    if not url:
+    """POST a domain event to every configured n8n webhook.
+
+    Returns True if at least one delivery succeeded. A failing endpoint
+    never prevents delivery to the others, and never raises.
+    """
+    urls = webhook_urls()
+    if not urls:
         return False
-    try:
-        body = json.dumps(build_payload(event, data)).encode()
-        headers = {"Content-Type": "application/json", "X-HRMS-Event": event}
-        secret = webhook_secret()
-        if secret:
-            headers["X-HRMS-Signature"] = sign(body, secret)
-        _send(url, body, headers)
-        return True
-    except Exception:  # never break the primary operation
-        logger.exception("Failed to emit n8n event %s", event)
-        return False
+    body = json.dumps(build_payload(event, data)).encode()
+    headers = {"Content-Type": "application/json", "X-HRMS-Event": event}
+    secret = webhook_secret()
+    if secret:
+        headers["X-HRMS-Signature"] = sign(body, secret)
+    delivered = False
+    for url in urls:
+        try:
+            _send(url, body, headers)
+            delivered = True
+        except Exception:  # never break the primary operation
+            logger.exception("Failed to emit n8n event %s to %s", event, url)
+    return delivered
