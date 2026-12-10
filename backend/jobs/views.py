@@ -88,6 +88,10 @@ class JobApplicationViewSet(viewsets.ModelViewSet):
                 "job_title": application.job.title,
                 "candidate_name": application.candidate_name,
                 "candidate_email": application.email,
+                "candidate_phone": application.phone,
+                "resume_url": application.resume_url,
+                "source": application.source,
+                "notes": application.notes,
             },
         )
 

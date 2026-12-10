@@ -56,6 +56,7 @@ ALLOWED_ACTIONS = (
     "decide_leave",
     "pending_leaves",
     "job_details",
+    "application_details",
     "update_application",
     "payroll_precheck",
     "new_joiners",
@@ -122,6 +123,7 @@ class N8nWebhookView(APIView):
             "decide_leave": self._decide_leave,
             "pending_leaves": self._pending_leaves,
             "job_details": self._job_details,
+            "application_details": self._application_details,
             "update_application": self._update_application,
             "payroll_precheck": self._payroll_precheck,
             "new_joiners": self._new_joiners,
@@ -365,6 +367,37 @@ class N8nWebhookView(APIView):
                 "openings": job.openings,
                 "status": job.status,
                 "applications_count": job.applications.count(),
+            }
+        )
+
+    def _application_details(self, request):
+        try:
+            application = JobApplication.objects.select_related("job").get(
+                id=request.data.get("application_id")
+            )
+        except (JobApplication.DoesNotExist, TypeError, ValueError):
+            return Response({"detail": "application_id not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(
+            {
+                "application_id": application.pk,
+                "candidate_name": application.candidate_name,
+                "email": application.email,
+                "phone": application.phone,
+                "resume_url": application.resume_url,
+                "source": application.source,
+                "stage": application.stage,
+                "rating": application.rating,
+                "notes": application.notes,
+                "job_id": application.job_id,
+                "job_title": application.job.title,
+                "job": {
+                    "title": application.job.title,
+                    "requirements": application.job.requirements,
+                    "description": application.job.description,
+                    "experience_min": application.job.experience_min,
+                    "experience_max": application.job.experience_max,
+                },
+                "applied_at": application.applied_at.isoformat(),
             }
         )
 
