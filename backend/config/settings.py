@@ -100,18 +100,28 @@ DB_ENGINE = os.getenv("DB_ENGINE", "sqlite").lower()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 if DATABASE_URL:
-    # PaaS-style connection string (Railway/Heroku): postgres://user:pass@host:port/db
+    # PaaS-style connection string: mysql://user:pass@host:port/db or postgres://...
     from urllib.parse import unquote, urlparse
 
     _u = urlparse(DATABASE_URL)
+    _is_mysql = _u.scheme.startswith("mysql") or _u.scheme.startswith("mariadb")
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.postgresql",
+            "ENGINE": (
+                "django.db.backends.mysql"
+                if _is_mysql
+                else "django.db.backends.postgresql"
+            ),
             "NAME": _u.path.lstrip("/"),
             "USER": unquote(_u.username or ""),
             "PASSWORD": unquote(_u.password or ""),
             "HOST": _u.hostname or "localhost",
-            "PORT": str(_u.port or 5432),
+            "PORT": str(_u.port or (3306 if _is_mysql else 5432)),
+            **(
+                {"OPTIONS": {"charset": "utf8mb4"}}
+                if _is_mysql
+                else {}
+            ),
         }
     }
 elif DB_ENGINE in {"mysql", "mariadb"}:
@@ -236,13 +246,21 @@ HRMS = {
 }
 
 # ---------------------------------------------------------------------------
-# Natt AI (Groq)
+# Natt AI (OpenRouter preferred, Groq fallback)
 # ---------------------------------------------------------------------------
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 
+# OpenRouter wins when its key is set; Muse Ember 1.1 is the default model.
+_NATT_AI_MODEL = os.getenv("OPENROUTER_MODEL", "").strip() or (
+    "meta/muse-ember-1.1:free"
+    if OPENROUTER_API_KEY
+    else os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+)
+
 NATT_AI = {
-    "MODEL": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
-    "MAX_TOKENS": int(os.getenv("NATT_AI_MAX_TOKENS", "1200")),
+    "MODEL": _NATT_AI_MODEL,
+    "MAX_TOKENS": int(os.getenv("NATT_AI_MAX_TOKENS", "2500")),
     "TEMPERATURE": float(os.getenv("NATT_AI_TEMPERATURE", "0.3")),
     "TIMEOUT_SECONDS": float(os.getenv("NATT_AI_TIMEOUT", "45")),
     "RETENTION_DAYS": int(os.getenv("NATT_AI_RETENTION_DAYS", "30")),

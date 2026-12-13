@@ -18,9 +18,11 @@ from attendence import services as attendance_services
 from attendence.models import Attendance, LeaveRequest
 from attendence.serializers import LeaveRequestSerializer
 from audits.utils import log_action
-from employees.models import Employee
+from employees.models import Department, Employee
 from jobs.models import JobApplication, JobPosting
 from payroll.models import PayrollRun, Payslip
+
+from .verifier import verify_tool_call
 
 logger = logging.getLogger(__name__)
 
@@ -422,6 +424,89 @@ def get_leave_policy(user):
     }
 
 
+def get_company_info(user):
+    """Company information shared with every employee (synthesised aggregates).
+
+    Available to all roles. Contains no names, emails, salaries or payroll
+    figures -- only counts, department structure and public policy values.
+    """
+    today = timezone.localdate()
+    departments = [
+        {
+            "name": dept.name,
+            "code": dept.code,
+            "headcount": dept.employees.filter(status=Employee.Status.ACTIVE).count(),
+        }
+        for dept in Department.objects.all()
+    ]
+    data = {
+        "company_name": settings.HRMS["COMPANY_NAME"],
+        "total_employees": Employee.objects.count(),
+        "active_employees": Employee.objects.filter(status=Employee.Status.ACTIVE).count(),
+        "departments": departments,
+        "open_jobs": JobPosting.objects.filter(status=JobPosting.Status.OPEN).count(),
+        "present_today": Attendance.objects.filter(
+            date=today,
+            status__in=[
+                Attendance.Status.PRESENT,
+                Attendance.Status.LATE,
+                Attendance.Status.WFH,
+            ],
+        ).count(),
+        "on_leave_today": Attendance.objects.filter(
+            date=today, status=Attendance.Status.LEAVE
+        ).count(),
+        "leave_quotas": dict(attendance_services.LEAVE_QUOTAS),
+        "policy": {
+            "work_start_hour": settings.HRMS["WORK_START_HOUR"],
+            "work_end_hour": settings.HRMS["WORK_END_HOUR"],
+            "late_grace_minutes": settings.HRMS["LATE_GRACE_MINUTES"],
+            "standard_work_hours": settings.HRMS["STANDARD_WORK_HOURS"],
+        },
+    }
+    return {
+        "ok": True,
+        "summary": (
+            f"{data['company_name']}: {data['active_employees']} active employees "
+            f"across {len(departments)} department(s), {data['open_jobs']} open role(s), "
+            f"{data['present_today']} present and {data['on_leave_today']} on leave today."
+        ),
+        "company": data,
+    }
+
+
+def get_company_leave_info(user):
+    """Who is on approved leave today -- shareable with all employees.
+
+    Names, department and dates only: no leave type and no reason, so
+    medical/family details are never exposed company-wide.
+    """
+    today = timezone.localdate()
+    leaves = (
+        LeaveRequest.objects.filter(
+            status=LeaveRequest.Status.APPROVED,
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        .select_related("employee__user", "employee__department")
+        .order_by("employee__user__first_name")[:50]
+    )
+    rows = [
+        {
+            "name": leave.employee.user.full_name,
+            "department": leave.employee.department.name if leave.employee.department else None,
+            "start_date": leave.start_date.isoformat(),
+            "end_date": leave.end_date.isoformat(),
+        }
+        for leave in leaves
+    ]
+    return {
+        "ok": True,
+        "summary": f"{len(rows)} employee(s) on approved leave today.",
+        "results": rows,
+    }
+
+
 def list_team_employees(user, search=None, limit=10):
     queryset = _scoped_employees(user)
     if search:
@@ -484,9 +569,9 @@ def decide_leave(user, leave_id, decision, comment=""):
     }
 
 
-def get_team_attendance(user, day=None, limit=30):
+def get_team_attendance(user, date=None, limit=30):
     employees = _scoped_employees(user)
-    target = _parse_date(day, "date") or timezone.localdate()
+    target = _parse_date(date, "date") or timezone.localdate()
     records = Attendance.objects.filter(
         employee__in=employees, date=target
     ).select_related("employee__user", "employee__department")[
@@ -625,11 +710,11 @@ def get_recruitment_pipeline(user):
     }
 
 
-def mark_attendance(user, employee_code, day, status):
+def mark_attendance(user, employee_code, status, date=None):
     employee = _scoped_employee(user, employee_code)
     if not (user.is_admin or user.is_hr):
         raise PermissionDenied("Only HR can mark attendance for another employee.")
-    target = _parse_date(day, "date") or timezone.localdate()
+    target = _parse_date(date, "date") or timezone.localdate()
     normalized = str(status or "").upper()
     if normalized not in Attendance.Status.values:
         _fail("status must be PRESENT, LATE, HALF_DAY, ABSENT, WFH, LEAVE or HOLIDAY.")
@@ -775,6 +860,20 @@ TOOLS = {
             ALL_ROLES,
         ),
         Tool(
+            "get_company_info",
+            "Get company information shared with all employees: company name, departments with headcounts, open roles, today's present/on-leave counts, leave quotas and work policy. Aggregates only, no personal data.",
+            _schema({}),
+            get_company_info,
+            ALL_ROLES,
+        ),
+        Tool(
+            "get_company_leave_info",
+            "List employees on approved leave today (name, department and dates only, no reason or leave type). Shared with all employees.",
+            _schema({}),
+            get_company_leave_info,
+            ALL_ROLES,
+        ),
+        Tool(
             "get_employee_details",
             "Get details for an employee visible to the signed-in user by employee code.",
             _schema({"employee_code": {"type": "string"}}, ["employee_code"]),
@@ -913,22 +1012,62 @@ def _error_text(exc):
     return str(detail)
 
 
-def execute(user, name, arguments):
-    """Run a tool safely and return a JSON-serialisable result."""
+# Tools that take an employee_code are re-scoped here, before the handler,
+# so the deterministic gate -- not the model -- decides who is visible.
+_EMPLOYEE_CODE_TOOLS = frozenset(
+    {"get_employee_details", "get_employee_payslips", "mark_attendance"}
+)
+
+
+def _audit_tool_call(user, name, ok, error=""):
+    log_action(
+        None,
+        action="AI_TOOL_CALL",
+        model_name="AssistantTool",
+        description=f"Natt AI tool {name} {'allowed' if ok else 'blocked'} for role {user.role}",
+        user=user,
+        metadata={"source": "natt_ai", "tool": name, "ok": ok, "error": error[:200]},
+    )
+
+
+def execute(user, name, arguments, user_text=""):
+    """Run a tool safely and return a JSON-serialisable result.
+
+    Every call passes the deterministic verifier (role, argument allowlist,
+    write-intent) and, for employee_code tools, a row-scope pre-check before
+    the handler runs. Every call -- allowed or blocked -- is audit logged.
+    """
     tool = TOOLS.get(name)
     if tool is None:
+        _audit_tool_call(user, name, False, "unknown tool")
         return {"ok": False, "error": f"Unknown tool: {name}"}
-    if not (user.is_admin or user.role in tool.roles):
-        return {
-            "ok": False,
-            "error": "Your role does not have permission to perform that action.",
-        }
+
+    ok, error, cleaned = verify_tool_call(user, tool, arguments, user_text=user_text)
+    if not ok:
+        _audit_tool_call(user, name, False, error)
+        return {"ok": False, "error": error}
+
+    if name in _EMPLOYEE_CODE_TOOLS and cleaned.get("employee_code"):
+        try:
+            _scoped_employee(user, cleaned["employee_code"])
+        except (ValidationError, PermissionDenied) as exc:
+            message = _error_text(exc)
+            _audit_tool_call(user, name, False, message)
+            return {"ok": False, "error": message}
+
     try:
-        return tool.handler(user, **(arguments or {}))
+        result = tool.handler(user, **cleaned)
     except (ValidationError, PermissionDenied) as exc:
-        return {"ok": False, "error": _error_text(exc)}
+        message = _error_text(exc)
+        _audit_tool_call(user, name, False, message)
+        return {"ok": False, "error": message}
     except TypeError:
+        _audit_tool_call(user, name, False, "invalid arguments")
         return {"ok": False, "error": "The tool was called with invalid arguments."}
     except Exception:
         logger.exception("Natt AI tool %s failed", name)
+        _audit_tool_call(user, name, False, "handler error")
         return {"ok": False, "error": "That action could not be completed."}
+
+    _audit_tool_call(user, name, True)
+    return result

@@ -1,0 +1,120 @@
+{
+  "name": "HRMS Payroll Pre-check Agent",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "hrms-payroll-ai", "responseMode": "onReceived", "options": {} },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "HRMS Payroll AI",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst data = body.data || {};\nif (body.event !== 'payroll.generated') return [];\nreturn [{ json: { payroll_run_id: data.payroll_run_id, month: data.month, year: data.year } }];"
+      },
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "Filter Payroll Generated",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://hrms-production-746d0100.up.railway.app/api/integrations/n8n/",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "X-HRMS-Webhook-Secret", "value": "hrms-n8n-demo-secret-change-me" }] },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({action:'payroll_precheck', payroll_run_id:$json.payroll_run_id}) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "33333333-3333-4333-8333-333333333333",
+      "name": "Run Pre-check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst run = r.run || {};\nconst a = r.anomalies || {};\nconst lines = [];\nif ((a.employees_without_structure||[]).length) lines.push(`${a.employees_without_structure.length} employee(s) without salary structure: ${a.employees_without_structure.join(', ')}`);\nif ((a.zero_net_payslips||[]).length) lines.push(`${a.zero_net_payslips.length} zero-net payslip(s): ${a.zero_net_payslips.join(', ')}`);\nif ((a.high_loss_of_pay||[]).length) lines.push(`${a.high_loss_of_pay.length} employee(s) with >=5 loss-of-pay days`);\nconst text = r.anomaly_count > 0 ? `Payroll pre-check ALERT for ${run.month}/${run.year}: ${lines.join('; ')}` : `Payroll pre-check OK for ${run.month}/${run.year}: ${run.payslips} payslips, net ${run.total_net}, no anomalies.`;\nreturn [{ json: { text, anomaly_count: r.anomaly_count || 0, month: run.month, year: run.year } }];"
+      },
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Summarize Risks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.anomaly_count }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "larger", "name": "filter.operator.larger" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "55555555-5555-4555-8555-555555555555",
+      "name": "Has Anomalies?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://httpbin.org/post",
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({text:$json.text}) }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Notify HR Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "url": "https://httpbin.org/post",
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({text:$json.text}) }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "77777777-7777-4777-8777-777777777777",
+      "name": "Notify HR OK",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 420]
+    }
+  ],
+  "connections": {
+    "HRMS Payroll AI": { "main": [[{ "node": "Filter Payroll Generated", "type": "main", "index": 0 }]] },
+    "Filter Payroll Generated": { "main": [[{ "node": "Run Pre-check", "type": "main", "index": 0 }]] },
+    "Run Pre-check": { "main": [[{ "node": "Summarize Risks", "type": "main", "index": 0 }]] },
+    "Summarize Risks": { "main": [[{ "node": "Has Anomalies?", "type": "main", "index": 0 }]] },
+    "Has Anomalies?": {
+      "main": [
+        [{ "node": "Notify HR Alert", "type": "main", "index": 0 }],
+        [{ "node": "Notify HR OK", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "pinData": {}
+}

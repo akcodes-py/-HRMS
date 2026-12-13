@@ -1,0 +1,105 @@
+{
+  "name": "HRMS Weekly HR Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 9 * * 1" }] }
+      },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Monday 09:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://hrms-production-746d0100.up.railway.app/api/integrations/n8n/",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "X-HRMS-Webhook-Secret", "value": "hrms-n8n-demo-secret-change-me" }] },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({action:'dashboard_summary'}) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "Get Dashboard Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://hrms-production-746d0100.up.railway.app/api/integrations/n8n/",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "X-HRMS-Webhook-Secret", "value": "hrms-n8n-demo-secret-change-me" }] },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({action:'pending_leaves'}) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "33333333-3333-4333-8333-333333333333",
+      "name": "Get Pending Leaves",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://hrms-production-746d0100.up.railway.app/api/integrations/n8n/",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "X-HRMS-Webhook-Secret", "value": "hrms-n8n-demo-secret-change-me" }] },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({action:'new_joiners', days:7}) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Get New Joiners",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst joiners = (j.joiners || []).map(x => `${x.employee_id} ${x.name}`).join(', ');\nconst text = `Weekly HR digest: ${j.count} new joiner(s) in last 7 days${joiners ? ' (' + joiners + ')' : ''}. See dashboard summary and pending leaves in previous steps for full counts.`;\nreturn [{ json: { text, joiner_count: j.count || 0 } }];"
+      },
+      "id": "55555555-5555-4555-8555-555555555555",
+      "name": "Format Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://httpbin.org/post",
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({text:$json.text}) }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Notify HR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 300]
+    }
+  ],
+  "connections": {
+    "Monday 09:00": { "main": [[{ "node": "Get Dashboard Summary", "type": "main", "index": 0 }]] },
+    "Get Dashboard Summary": { "main": [[{ "node": "Get Pending Leaves", "type": "main", "index": 0 }]] },
+    "Get Pending Leaves": { "main": [[{ "node": "Get New Joiners", "type": "main", "index": 0 }]] },
+    "Get New Joiners": { "main": [[{ "node": "Format Digest", "type": "main", "index": 0 }]] },
+    "Format Digest": { "main": [[{ "node": "Notify HR", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "pinData": {}
+}

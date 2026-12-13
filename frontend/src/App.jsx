@@ -8,6 +8,7 @@ import Departments from './pages/Departments'
 import Employees from './pages/Employees'
 import Leaves from './pages/Leaves'
 import Login from './pages/Login'
+import NattAI from './pages/NattAI'
 import NotFound from './pages/NotFound'
 import Payroll from './pages/Payroll'
 import Profile from './pages/Profile'
@@ -33,6 +34,7 @@ export default function App() {
       >
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
+        <Route path="natt-ai" element={<NattAI />} />
         <Route path="employees" element={<Employees />} />
         <Route path="attendance" element={<Attendance />} />
         <Route path="leaves" element={<Leaves />} />

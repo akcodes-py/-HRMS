@@ -2,18 +2,25 @@ name: hrms
 
 services:
   db:
-    image: postgres:16-alpine
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     environment:
-      POSTGRES_DB: ${DB_NAME:-hrms}
-      POSTGRES_USER: ${DB_USER:-hrms}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-hrms}
+      MYSQL_DATABASE: ${DB_NAME:-hrms}
+      MYSQL_USER: ${DB_USER:-hrms}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-hrms}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-hrms-root}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - mysqldata:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-hrms} -d ${DB_NAME:-hrms}"]
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent",
+        ]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 30s
     restart: unless-stopped
 
   backend:
@@ -24,17 +31,23 @@ services:
       DEBUG: ${DEBUG:-False}
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
-      DB_ENGINE: postgres
+      DB_ENGINE: mysql
       DB_NAME: ${DB_NAME:-hrms}
       DB_USER: ${DB_USER:-hrms}
       DB_PASSWORD: ${DB_PASSWORD:-hrms}
       DB_HOST: db
-      DB_PORT: 5432
+      DB_PORT: 3306
       TIME_ZONE: ${TIME_ZONE:-Asia/Kolkata}
       COMPANY_NAME: ${COMPANY_NAME:-Acme Corp}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
       SEED_DEMO: ${SEED_DEMO:-true}
       SEED_DEMO_FLUSH: ${SEED_DEMO_FLUSH:-true}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-meta/muse-ember-1.1:free}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      NATT_AI_RETENTION_DAYS: ${NATT_AI_RETENTION_DAYS:-30}
+      NATT_AI_RATE: ${NATT_AI_RATE:-120/hour}
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://n8n:5678/webhook/hrms-events}
       N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-}
     volumes:
@@ -81,7 +94,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  pgdata:
+  mysqldata:
   media:
   static:
   n8n_data:

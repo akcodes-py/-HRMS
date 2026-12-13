@@ -67,16 +67,15 @@ class ChatView(APIView):
             return Response(
                 {
                     "detail": "Natt AI is not configured yet. "
-                    "Add GROQ_API_KEY to backend/.env and restart the API."
+                    "Add OPENROUTER_API_KEY to backend/.env and restart the API."
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         prune_expired(request.user)
+        requested_id = serializer.validated_data.get("conversation_id")
         try:
-            conversation = agent.ensure_conversation(
-                request.user, serializer.validated_data.get("conversation_id")
-            )
+            conversation = agent.ensure_conversation(request.user, requested_id)
         except Conversation.DoesNotExist:
             return Response(
                 {"detail": "That conversation does not exist."},
@@ -88,6 +87,9 @@ class ChatView(APIView):
         except AgentNotConfigured as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         except AgentError as exc:
+            # A failed first turn should not leave an empty thread behind.
+            if requested_id is None and not conversation.messages.exists():
+                conversation.delete()
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
         conversation.refresh_from_db()

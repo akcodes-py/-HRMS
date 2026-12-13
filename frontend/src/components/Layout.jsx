@@ -10,6 +10,7 @@ const NAV_GROUPS = [
     label: 'Workspace',
     items: [
       { to: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
+      { to: '/natt-ai', label: 'Natt AI', icon: 'sparkles' },
       { to: '/employees', label: 'Employees', icon: 'users' },
       { to: '/attendance', label: 'Attendance', icon: 'clock' },
       { to: '/leaves', label: 'Leave', icon: 'calendar' },
@@ -29,6 +30,7 @@ const NAV_GROUPS = [
 
 const PAGE_TITLES = {
   '/dashboard': 'Dashboard',
+  '/natt-ai': 'Natt AI',
   '/employees': 'Employees',
   '/attendance': 'Attendance',
   '/leaves': 'Leave management',

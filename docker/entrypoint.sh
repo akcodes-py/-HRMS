@@ -6,39 +6,64 @@ python - <<'PY'
 import os
 import sys
 import time
+from urllib.parse import unquote, urlparse
 
 engine = os.getenv("DB_ENGINE", "sqlite").lower()
 database_url = os.getenv("DATABASE_URL", "").strip()
-if not database_url and engine != "postgres":
+
+if database_url:
+    _u = urlparse(database_url)
+    engine = "mysql" if _u.scheme.startswith(("mysql", "mariadb")) else "postgres"
+    params = {
+        "host": _u.hostname or "localhost",
+        "port": int(_u.port or (3306 if engine == "mysql" else 5432)),
+        "user": unquote(_u.username or ""),
+        "password": unquote(_u.password or ""),
+        "database": _u.path.lstrip("/"),
+    }
+elif engine in {"mysql", "mariadb"}:
+    params = {
+        "host": os.getenv("DB_HOST", "db"),
+        "port": int(os.getenv("DB_PORT", "3306")),
+        "user": os.getenv("DB_USER", "hrms"),
+        "password": os.getenv("DB_PASSWORD", "hrms"),
+        "database": os.getenv("DB_NAME", "hrms"),
+    }
+elif engine == "postgres":
+    params = {
+        "host": os.getenv("DB_HOST", "db"),
+        "port": int(os.getenv("DB_PORT", "5432")),
+        "user": os.getenv("DB_USER", "hrms"),
+        "password": os.getenv("DB_PASSWORD", "hrms"),
+        "database": os.getenv("DB_NAME", "hrms"),
+    }
+else:
     print("SQLite selected, skipping database wait.")
     sys.exit(0)
 
-import psycopg
+if engine in {"mysql", "mariadb"}:
+    import pymysql
 
-if database_url:
-    from urllib.parse import unquote, urlparse
+    def connect():
+        pymysql.connect(charset="utf8mb4", **params).close()
 
-    _u = urlparse(database_url)
-    conn_kwargs = {
-        "dbname": _u.path.lstrip("/"),
-        "user": unquote(_u.username or ""),
-        "password": unquote(_u.password or ""),
-        "host": _u.hostname or "localhost",
-        "port": str(_u.port or 5432),
-    }
 else:
-    conn_kwargs = {
-        "dbname": os.getenv("DB_NAME", "hrms"),
-        "user": os.getenv("DB_USER", "hrms"),
-        "password": os.getenv("DB_PASSWORD", "hrms"),
-        "host": os.getenv("DB_HOST", "db"),
-        "port": os.getenv("DB_PORT", "5432"),
-    }
+    import psycopg
+
+    def connect():
+        psycopg.connect(
+            dbname=params["database"],
+            user=params["user"],
+            password=params["password"],
+            host=params["host"],
+            port=str(params["port"]),
+        ).close()
+
 
 attempts = 30
 for attempt in range(1, attempts + 1):
     try:
-        psycopg.connect(**conn_kwargs).close()
+        connect()
         print("Database is ready.")
         break
     except Exception as exc:  # pragma: no cover - container bootstrap

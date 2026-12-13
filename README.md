@@ -6,7 +6,7 @@ leave requests and approvals, payroll runs and payslips, recruitment, analytics,
 tamper-evident audit trail.
 
 Everything in this repository runs out of the box with SQLite and demo data, and it can be
-deployed with Docker + PostgreSQL.
+deployed with Docker + MySQL.
 
 ---
 
@@ -84,9 +84,31 @@ deployed with Docker + PostgreSQL.
 - Move stage, schedule interviews, star ratings, pipeline and stats endpoints.
 
 ### AI assistant (Natt AI)
-- Private per-user chat threads (`Conversation`/`Message`) backed by Groq.
-- Role-scoped tools: the assistant can only query data the signed-in role may see.
-- Gracefully disabled (503) until `GROQ_API_KEY` is set; retention pruning included.
+- Private per-user chat threads (`Conversation`/`Message`) backed by OpenRouter
+  (Muse Ember 1.1 by default) with Groq as fallback.
+- Role-scoped tools: the assistant can only query or change data the signed-in role may see
+  (an employee cannot list team leave; a manager cannot read payroll; HR/Admin can).
+  Admin can use every tool; managers see only their direct reports; employees see only
+  their own records plus company information shared with everyone.
+- **Deterministic verifier** (`assistant/services/verifier.py`) — the LLM is never trusted:
+  1. *Input gate:* prompt-injection and credential-exfiltration attempts are blocked before
+     the model is called.
+  2. *Tool-call gate:* role check, argument allowlist (the model cannot smuggle `user_id`,
+     `role` or salary fields), a write-intent check (a read question can never trigger a
+     write), and a row-scope re-check for `employee_code` tools.
+  3. *Output gate:* secrets (tokens, keys, PAN, Aadhaar) are redacted, and answers mentioning
+     emails/employee codes that no permitted tool returned this turn are blocked.
+  Sensitive fields (bank, PAN, passwords, tokens) are also stripped before any data is sent
+  to the model provider, and every tool call — allowed or blocked — is written to the audit log.
+- Company information shared with all employees: `get_company_info` (company name,
+  departments with headcounts, open roles, today's present/on-leave counts, leave quotas,
+  work policy — aggregates only, no personal data) and `get_company_leave_info` (who is on
+  approved leave today: name, department and dates only — no leave type or reason).
+- Can answer HR questions and perform actions: apply for leave, approve/reject team leave,
+  check in/out, mark attendance, read payslips and payroll summaries.
+- Long threads are compacted into a rolling summary; threads idle for
+  `NATT_AI_RETENTION_DAYS` (default 30) are pruned per account.
+- Gracefully disabled (503) until `GROQ_API_KEY` is set.
 
 ### Automation (n8n)
 - **Outbound:** domain events are POSTed to `N8N_WEBHOOK_URL` (HMAC-signed when
@@ -117,15 +139,15 @@ deployed with Docker + PostgreSQL.
 | Backend | Python 3.12+, Django 6.0, Django REST Framework 3.18 |
 | Auth | `djangorestframework-simplejwt` (Bearer tokens) |
 | API extras | `django-filter`, `django-cors-headers`, pagination, throttling |
-| Database | SQLite by default, PostgreSQL 16 for Docker |
+| Database | MySQL 8 (SQLite fallback for quick local runs) |
 | Frontend | React 19, Vite 8, React Router 7 |
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
 | HTTP | Axios with JWT refresh interceptor |
 | Server | Gunicorn (container), Nginx (static + reverse proxy) |
-| AI assistant | Groq (`groq` SDK) — "Natt AI" chat with role-scoped tools |
+| AI assistant | OpenRouter (Muse Ember 1.1) / Groq fallback — "Natt AI" chat with role-scoped tools |
 | Automation | n8n (webhook events out, secret-authenticated webhook in) |
 | API docs | `drf-spectacular` OpenAPI at `/api/schema/` + Swagger at `/api/docs/` |
-| Tests | Django `APITestCase` — 98 tests covering all apps |
+| Tests | Django `APITestCase` — 117 tests covering all apps |
 
 ---
 
@@ -176,6 +198,26 @@ HRMS/
 - Python **3.12+**
 - Node.js **20.19+** or **22.12+** (Vite 8 requirement)
 - npm
+- MySQL **8.0+** (the Docker stack runs its own MySQL 8 container)
+
+### Database (MySQL)
+
+Create the database and a least-privilege application user once:
+
+```sql
+CREATE DATABASE IF NOT EXISTS hrms
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'hrms'@'localhost' IDENTIFIED BY 'change-me';
+CREATE USER IF NOT EXISTS 'hrms'@'127.0.0.1' IDENTIFIED BY 'change-me';
+GRANT ALL PRIVILEGES ON hrms.* TO 'hrms'@'localhost';
+GRANT ALL PRIVILEGES ON hrms.* TO 'hrms'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+Then set `DB_ENGINE=mysql`, `DB_NAME=hrms`, `DB_USER=hrms`,
+`DB_PASSWORD=change-me`, `DB_HOST=127.0.0.1` and `DB_PORT` (3306 by default;
+this workstation runs MySQL on **3307** because another container owns 3306) in
+`backend/.env`. `DATABASE_URL=mysql://user:pass@host:port/db` is also supported.
 
 ### 1. Backend
 
@@ -287,7 +329,7 @@ Local (non-Docker) n8n: run n8n yourself and set
 
 ## Docker deployment
 
-The compose stack runs PostgreSQL, Django (Gunicorn), the built React app behind
+The compose stack runs MySQL 8, Django (Gunicorn), the built React app behind
 Nginx, and n8n automation on port 5678 (see [n8n automation](#n8n-automation)).
 Nginx proxies `/api`, `/admin`, `/static` and `/media` to the backend and serves the SPA
 with history fallback.
@@ -304,7 +346,7 @@ docker compose up --build -d
 docker compose logs -f backend
 ```
 
-Open <http://localhost:8080>. On first start the entrypoint waits for PostgreSQL, runs
+Open <http://localhost:8080>. On first start the entrypoint waits for MySQL, runs
 migrations and `collectstatic`, then seeds demo data when `SEED_DEMO=true`.
 
 Common commands:
@@ -338,10 +380,10 @@ Backend (`backend/.env`, see `backend/.env.example`):
 | `SECRET_KEY` | dev key | Django cryptographic signing key |
 | `DEBUG` | `True` | Debug mode (use `False` in production) |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1,testserver` | Comma-separated hostnames |
-| `DB_ENGINE` | `sqlite` | `sqlite` or `postgres` |
+| `DB_ENGINE` | `mysql` | `mysql` (recommended), `postgres`, or `sqlite` |
 | `SQLITE_NAME` | `db.sqlite3` | SQLite file name |
-| `DB_NAME` / `DB_USER` / `DB_PASSWORD` | `hrms` | PostgreSQL credentials |
-| `DB_HOST` / `DB_PORT` | `localhost` / `5432` | PostgreSQL location |
+| `DB_NAME` / `DB_USER` / `DB_PASSWORD` | `hrms` | MySQL database and least-privilege app user |
+| `DB_HOST` / `DB_PORT` | `127.0.0.1` / `3307` | MySQL location (3306 in Docker) |
 | `ACCESS_TOKEN_MINUTES` | `120` | JWT access token lifetime |
 | `REFRESH_TOKEN_DAYS` | `7` | JWT refresh token lifetime |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,...` | Allowed browser origins |
@@ -357,7 +399,12 @@ Backend (`backend/.env`, see `backend/.env.example`):
 | `N8N_WEBHOOK_URL` | *(empty = disabled)* | n8n webhook receiving HRMS events |
 | `N8N_WEBHOOK_SECRET` | *(empty)* | Shared secret: signs outbound events, authenticates inbound calls |
 | `N8N_TIMEOUT` | `5` | Seconds to wait for n8n to accept an event |
-| `GROQ_API_KEY` | *(empty = assistant disabled)* | Natt AI (Groq) API key |
+| `OPENROUTER_API_KEY` | *(empty = fall back to Groq)* | Natt AI (OpenRouter) API key — preferred provider |
+| `OPENROUTER_MODEL` | `meta/muse-ember-1.1:free` | OpenRouter model used for Natt AI |
+| `GROQ_API_KEY` | *(empty = assistant disabled if no OpenRouter key)* | Natt AI (Groq) fallback API key |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq model used for Natt AI |
+| `NATT_AI_RETENTION_DAYS` | `30` | Days of inactivity before a chat thread is pruned |
+| `NATT_AI_RATE` | `120/hour` | Per-user chat request throttle |
 
 Frontend (`frontend/.env`, all optional):
 
@@ -559,7 +606,9 @@ Coverage includes:
   amounts, negative-net guard, run lifecycle, scoping, salary structures, reports.
 - `jobs` — posting validation, public endpoint, duplicate applications, stage moves,
   interview scheduling, pipeline.
-- `assistant` — status endpoint, unconfigured-chat 503, conversation privacy.
+- `assistant` — status endpoint, unconfigured-chat 503, conversation privacy, role-scoped
+  tools, company-info sharing, and the deterministic verifier (injection blocking,
+  argument allowlist, write-intent, output PII blocking).
 - `integrations` — n8n event signing/delivery/failure-swallowing, inbound webhook
   auth and actions, workflow-template validity.
 - Leave cancellation of approved requests reverts `LEAVE` attendance rows;
