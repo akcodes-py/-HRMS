@@ -7,16 +7,19 @@ served on `:8090`.
 
 ## Demo
 
-[![PeopleOS demo — dashboard, Natt AI, CredMeet, recruiting copilot, interview suite, analytics and audit trail](brag-output/brag.jpg)](brag-output/brag.mp4)
+[![PeopleOS demo — dashboard, Natt AI, CredMeet, recruiting copilot, interview suite, analytics and audit trail](brag-output/brag.jpg)](https://cdn.jsdelivr.net/gh/akcodes-py/-HRMS@main/brag-output/brag.mp4)
 
-**25 s tour, 1920×1080, dark theme — click the poster to play.** Every frame is a fully
-loaded page: no skeletons, no spinners. The seven scenes walk the workspace dashboard,
-Natt AI's grounded answers, CredMeet booking, the recruiting copilot, the AI interview
-suite, people analytics and the hash-chained audit trail.
+**▶ Click the poster to play the 25 s tour (1920×1080, dark theme, with sound).** It streams
+straight into the browser's player; the same file is committed at `brag-output/brag.mp4`
+(`.mp4` blobs that size do not play inline on GitHub, which is why the link points at the
+CDN copy of the same commit). Every frame is a fully loaded page: no skeletons, no spinners —
+the seven scenes walk the workspace dashboard, Natt AI's grounded answers, CredMeet booking,
+the recruiting copilot, the AI interview suite, people analytics and the hash-chained audit
+trail.
 
-The cut is reproducible from `brag-output-2026-12-14-195428/work/` (`compose_scenes.py` →
-`assemble_v4.py` → `bake_poster.py`); the published artefacts are `brag-output/brag.mp4`
-and `brag-output/brag.jpg`.
+The cut is reproducible: `brag-output-2026-12-14-195428/work/compose_scenes.py` →
+`assemble_v4.py` → `bake_poster.py`, published as `brag-output/brag.mp4` and
+`brag-output/brag.jpg`. See [brag-output/brag-plan.md](brag-output/brag-plan.md).
 
 ## Architecture
 
