@@ -84,13 +84,20 @@ const greeting = () => {
 // and numbered lists, and ### headings. Built from React nodes (no raw HTML).
 // ---------------------------------------------------------------------------
 function renderInline(text, keyPrefix) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean)
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g).filter(Boolean)
   return parts.map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={`${keyPrefix}-${index}`} className="font-semibold text-slate-900">
+        <strong key={`${keyPrefix}-${index}`} className="font-semibold text-slate-900 dark:text-white">
           {part.slice(2, -2)}
         </strong>
+      )
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={`${keyPrefix}-${index}`} className="italic text-slate-500 dark:text-zinc-400">
+          {part.slice(1, -1)}
+        </em>
       )
     }
     if (part.startsWith('`') && part.endsWith('`')) {
@@ -160,30 +167,104 @@ function RichText({ text }) {
   return <div className="space-y-1.5">{blocks}</div>
 }
 
-function ToolTrace({ calls = [] }) {
+const TRACE_STATUS_TONES = {
+  ALLOWED: 'text-emerald-600',
+  BLOCKED: 'text-rose-600',
+  INJECTION_BLOCKED: 'text-amber-600',
+  ACTION_EXECUTED: 'text-sky-600',
+}
+
+function ToolTrace({ calls = [], onPendingAction, pendingBusy = [] }) {
   if (!calls.length) return null
   return (
-    <div className="mt-2.5 border-t border-slate-100 pt-2.5">
-      <p className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-        <Icon name="shield" className="h-3 w-3" /> Verified actions
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        {calls.map((call, index) => (
-          <span
-            key={`${call.tool}-${index}`}
-            title={call.tool}
-            className={classNames(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1',
-              call.ok
-                ? 'bg-emerald-50 text-emerald-700 ring-emerald-100'
-                : 'bg-rose-50 text-rose-700 ring-rose-100',
+    <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5">
+      {calls.map((call, index) => {
+        const status = call.status || (call.ok ? 'ALLOWED' : 'BLOCKED')
+        const blocked = status === 'BLOCKED' || status === 'INJECTION_BLOCKED'
+        const pending = call.pending_action
+        const busy = pending && pendingBusy.includes(pending.id)
+        return (
+          <div key={`${call.tool}-${index}`} className="space-y-1.5">
+            <p className="font-mono text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
+              <span className="text-amber-500">⚡</span> {call.tool}
+              {call.tenant ? ` · ${call.tenant}` : ''}
+              {call.role ? ` · ${call.role}` : ''}
+              {' · '}
+              <span className={classNames('font-bold', TRACE_STATUS_TONES[status] || 'text-slate-500')}>
+                {status.replaceAll('_', ' ')}
+              </span>
+              {call.telemetry
+                ? ` · ${call.telemetry.latency_ms} ms · ₹${Number(call.telemetry.est_cost_inr || 0).toFixed(4)}`
+                : ''}
+            </p>
+            {call.grounded !== undefined && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={classNames(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1',
+                    call.grounded
+                      ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+                      : 'bg-slate-100 text-slate-500 ring-slate-200',
+                  )}
+                >
+                  <Icon name={call.grounded ? 'check' : 'x'} className="h-3 w-3" strokeWidth={2.4} />
+                  {call.grounded ? 'Grounded' : 'Not grounded'}
+                </span>
+                {(call.citations || []).map((citation) => (
+                  <span
+                    key={citation}
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-medium text-indigo-700 ring-1 ring-indigo-200"
+                    title={citation}
+                  >
+                    <Icon name="shield" className="h-3 w-3" />
+                    {citation}
+                  </span>
+                ))}
+              </div>
             )}
-          >
-            <Icon name={call.ok ? 'check' : 'x'} className="h-3 w-3" strokeWidth={2.4} />
-            {call.summary || call.error || call.tool}
-          </span>
-        ))}
-      </div>
+            {pending && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-indigo-900">
+                  <Icon name="clock" className="h-3.5 w-3.5" /> Confirm this action
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-indigo-800">{pending.summary}</p>
+                <div className="mt-2.5 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onPendingAction?.(pending.id, 'confirm')}
+                    className="btn-primary btn-sm disabled:opacity-50"
+                  >
+                    {busy ? 'Submitting…' : 'Confirm & Submit'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onPendingAction?.(pending.id, 'cancel')}
+                    className="btn-secondary btn-sm disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {blocked && !pending && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs leading-relaxed text-rose-800">
+                <p className="flex items-center gap-1.5 font-semibold">
+                  <Icon name="shield" className="h-3.5 w-3.5" /> Security block
+                </p>
+                <p className="mt-1">{call.error || call.summary || 'This action was blocked by policy.'}</p>
+              </div>
+            )}
+            {!blocked && !pending && call.error && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-rose-100">
+                <Icon name="x" className="h-3 w-3" strokeWidth={2.4} />
+                {call.error}
+              </span>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -303,6 +384,7 @@ export default function NattAI() {
   const [threadLoading, setThreadLoading] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [pendingBusy, setPendingBusy] = useState([])
   const [error, setError] = useState('')
   const [lastFailed, setLastFailed] = useState('')
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -454,6 +536,19 @@ export default function NattAI() {
     }
   }
 
+  const decidePending = async (id, action) => {
+    setPendingBusy((current) => [...current, id])
+    setError('')
+    try {
+      await assistantApi.pendingAction(id, action)
+      if (activeId) await openThread(activeId)
+    } catch (err) {
+      setError(errorMessage(err, 'Unable to complete that action.'))
+    } finally {
+      setPendingBusy((current) => current.filter((item) => item !== id))
+    }
+  }
+
   const startNewChat = () => {
     setActiveId(null)
     setMessages([])
@@ -536,7 +631,7 @@ export default function NattAI() {
   )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 overflow-x-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2.5 text-xl font-bold text-slate-900">
@@ -551,10 +646,7 @@ export default function NattAI() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium" title="Language model">
-            {status?.model || 'Muse Ember 1.1'}
-          </span>
-          <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 font-medium sm:inline-block">
+          <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 font-medium sm:inline-block dark:bg-zinc-800 dark:text-zinc-300">
             Chats reset after {status?.retention_days ?? 30} days
           </span>
         </div>
@@ -603,7 +695,7 @@ export default function NattAI() {
           </div>
         )}
 
-        <section className="card relative flex h-[calc(100dvh-11rem)] min-h-[480px] flex-col overflow-hidden">
+        <section className="card no-lift relative flex h-[calc(100dvh-11rem)] min-h-[480px] min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-3 sm:px-4">
             <div className="flex min-w-0 items-center gap-2.5">
               <button
@@ -639,7 +731,7 @@ export default function NattAI() {
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className="flex-1 overflow-y-auto bg-gradient-to-b from-slate-50/80 to-white px-3 py-5 sm:px-5"
+            className="flex-1 overflow-y-auto bg-slate-50 px-3 py-5 sm:px-5 dark:bg-zinc-950"
             role="log"
             aria-live="polite"
             aria-label="Chat messages"
@@ -723,7 +815,13 @@ export default function NattAI() {
                                 ) : (
                                   <RichText text={message.content} />
                                 )}
-                                {!mine && <ToolTrace calls={message.tool_calls} />}
+                                {!mine && (
+                                  <ToolTrace
+                                    calls={message.tool_calls}
+                                    onPendingAction={decidePending}
+                                    pendingBusy={pendingBusy}
+                                  />
+                                )}
                               </div>
                               <div className={classNames('mt-1 flex items-center gap-2 text-[10px] text-slate-400', mine && 'justify-end')}>
                                 <span>{timeOf(message.created_at)}</span>

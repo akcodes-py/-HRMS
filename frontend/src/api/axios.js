@@ -41,6 +41,10 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  const tenantSlug = localStorage.getItem('hrms_tenant')
+  if (tenantSlug) {
+    config.headers['X-Tenant-Slug'] = tenantSlug
+  }
   return config
 })
 

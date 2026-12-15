@@ -7,12 +7,18 @@ import Dashboard from './pages/Dashboard'
 import Departments from './pages/Departments'
 import Employees from './pages/Employees'
 import Leaves from './pages/Leaves'
+import ForgotPassword from './pages/ForgotPassword'
+import InterviewSuite from './pages/InterviewSuite'
+import CandidateInterview from './pages/CandidateInterview'
+import Meetings from './pages/Meetings'
 import Login from './pages/Login'
 import NattAI from './pages/NattAI'
 import NotFound from './pages/NotFound'
 import Payroll from './pages/Payroll'
 import Profile from './pages/Profile'
+import Analytics from './pages/Analytics'
 import Recruitment from './pages/Recruitment'
+import RecruitingCopilot from './pages/RecruitingCopilot'
 import Register from './pages/Register'
 import Reports from './pages/Reports'
 
@@ -23,7 +29,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/ai-interview/:token" element={<CandidateInterview />} />
 
       <Route
         element={
@@ -44,6 +52,31 @@ export default function App() {
           element={
             <ProtectedRoute roles={MANAGER_ROLES}>
               <Recruitment />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="recruiting-copilot"
+          element={
+            <ProtectedRoute roles={HR_ROLES}>
+              <RecruitingCopilot />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="interview-suite"
+          element={
+            <ProtectedRoute roles={HR_ROLES}>
+              <InterviewSuite />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="meetings" element={<Meetings />} />
+        <Route
+          path="analytics"
+          element={
+            <ProtectedRoute roles={MANAGER_ROLES}>
+              <Analytics />
             </ProtectedRoute>
           }
         />

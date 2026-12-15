@@ -40,7 +40,7 @@ export function ToastProvider({ children }) {
           <div
             key={toast.id}
             className={classNames(
-              'flex items-start gap-3 rounded-xl border px-4 py-3 shadow-lg bg-white animate-[slideIn_.2s_ease-out]',
+              'toast-in flex items-start gap-3 rounded-xl border px-4 py-3 shadow-lg bg-white dark:bg-zinc-900 dark:text-zinc-100',
               toast.type === 'error' && 'border-rose-200',
               toast.type === 'success' && 'border-emerald-200',
               toast.type === 'info' && 'border-indigo-200',

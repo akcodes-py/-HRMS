@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import authApi from '../api/authApi'
 import { tokenStore } from '../api/axios'
+import { clearCache } from '../lib/bootCache'
 
 const AuthContext = createContext(null)
 
@@ -32,6 +33,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const { data } = await authApi.login(credentials)
+    clearCache()
     tokenStore.setTokens({ access: data.access, refresh: data.refresh })
     tokenStore.setUser(data.user)
     setUser(data.user)
@@ -46,6 +48,7 @@ export function AuthProvider({ children }) {
       // Token may already be expired/rotated; local logout still proceeds.
     }
     tokenStore.clear()
+    clearCache()
     setUser(null)
   }, [])
 

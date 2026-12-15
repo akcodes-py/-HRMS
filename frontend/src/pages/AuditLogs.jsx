@@ -14,16 +14,31 @@ import {
   StatCard,
   statusTone,
 } from '../components/ui'
-import { formatDateTime, titleCase } from '../lib/format'
+import { classNames, formatDateTime, titleCase } from '../lib/format'
 
 const ACTIONS = ['', 'LOGIN', 'CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'REJECT', 'GENERATE']
+
+const STATUS_FILTERS = [
+  { value: '', label: 'All statuses' },
+  { value: 'ALLOWED', label: 'Allowed' },
+  { value: 'BLOCKED', label: 'Blocked' },
+  { value: 'INJECTION_BLOCKED', label: 'Injection blocked' },
+  { value: 'ACTION_EXECUTED', label: 'Action executed' },
+]
+
+const STATUS_TONES = {
+  ALLOWED: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  BLOCKED: 'bg-rose-50 text-rose-700 ring-rose-200',
+  INJECTION_BLOCKED: 'bg-amber-50 text-amber-700 ring-amber-200',
+  ACTION_EXECUTED: 'bg-sky-50 text-sky-700 ring-sky-200',
+}
 
 export default function AuditLogs() {
   const toast = useToast()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({ count: 0, pages: 1, page: 1 })
   const [page, setPage] = useState(1)
-  const [filters, setFilters] = useState({ search: '', action: '' })
+  const [filters, setFilters] = useState({ search: '', action: '', status: '' })
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -35,6 +50,7 @@ export default function AuditLogs() {
       const params = { page, page_size: 15 }
       if (filters.search) params.search = filters.search
       if (filters.action) params.action = filters.action
+      if (filters.status) params.status = filters.status
       const [list, summaryData] = await Promise.all([
         auditApi.list(params),
         auditApi.summary().catch(() => null),
@@ -73,6 +89,26 @@ export default function AuditLogs() {
         <StatCard label="Most common" value={topAction ? titleCase(topAction.action) : '—'} icon="chart" tone="violet" hint={topAction ? `${topAction.count} events` : ''} />
         <StatCard label="This page" value={rows.length} icon="filter" tone="sky" />
         <StatCard label="Retention" value="Unlimited" icon="clock" tone="emerald" hint="Stored in database" />
+      </div>
+
+      <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by status">
+        {STATUS_FILTERS.map((item) => (
+          <button
+            key={item.value || 'all'}
+            type="button"
+            role="tab"
+            aria-selected={filters.status === item.value}
+            onClick={() => { setFilters({ ...filters, status: item.value }); setPage(1) }}
+            className={classNames(
+              'rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition',
+              filters.status === item.value
+                ? 'bg-slate-900 text-white ring-slate-900'
+                : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50',
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       <div className="card mb-4 p-4">
@@ -137,7 +173,16 @@ export default function AuditLogs() {
                       </div>
                     </td>
                     <td className="td">
-                      <Badge tone={statusTone(log.action)} dot>{titleCase(log.action)}</Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={statusTone(log.action)} dot>{titleCase(log.action)}</Badge>
+                        {log.status && (
+                          <span className={classNames('rounded-full px-2 py-0.5 text-[11px] font-bold ring-1', STATUS_TONES[log.status] || STATUS_TONES.ALLOWED)}>
+                            {log.status.replaceAll('_', ' ')}
+                          </span>
+                        )}
+                        {log.tool_name && <span className="font-mono text-[11px] text-slate-400">{log.tool_name}</span>}
+                        {log.tenant_slug && <span className="text-[11px] text-slate-400">· {log.tenant_slug}</span>}
+                      </div>
                     </td>
                     <td className="td">
                       <p className="text-sm text-slate-700">{log.model_name || '—'}</p>

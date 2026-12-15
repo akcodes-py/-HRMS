@@ -7,6 +7,8 @@ export const assistantApi = {
   create: () => api.post('/assistant/conversations/').then((res) => res.data),
   remove: (id) => api.delete(`/assistant/conversations/${id}/`),
   chat: (payload) => api.post('/assistant/chat/', payload).then((res) => res.data),
+  pendingAction: (id, action) =>
+    api.post(`/assistant/pending-actions/${id}/${action}/`).then((res) => res.data),
 }
 
 export default assistantApi

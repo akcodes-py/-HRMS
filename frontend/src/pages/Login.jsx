@@ -6,10 +6,10 @@ import Icon from '../components/Icon'
 import { Alert, Spinner } from '../components/ui'
 
 const DEMO_ACCOUNTS = [
-  { label: 'Admin', email: 'aarav.sharma@acme.test', password: 'Admin@12345' },
-  { label: 'HR', email: 'priya.nair@acme.test', password: 'Employee@12345' },
-  { label: 'Manager', email: 'rohan.mehta@acme.test', password: 'Employee@12345' },
-  { label: 'Employee', email: 'kabir.singh@acme.test', password: 'Employee@12345' },
+  { label: 'Snapdeal HR', email: 'priya.nair@snapdeal.demo', password: 'Hr@12345' },
+  { label: 'Unicommerce HR', email: 'kavita.rao@unicommerce.demo', password: 'Hr@12345' },
+  { label: 'Stellaro HR', email: 'meera.joshi@stellaro.demo', password: 'Hr@12345' },
+  { label: 'Employee', email: 'arjun.mehta@snapdeal.demo', password: 'Employee@12345' },
 ]
 
 export default function Login() {
@@ -53,7 +53,7 @@ export default function Login() {
         <div className="relative flex items-center gap-3">
           <img src="/logo.svg" alt="HRMS" className="w-10 h-10" />
           <div>
-            <p className="font-semibold">PeopleHub</p>
+            <p className="font-semibold">PeopleOS</p>
             <p className="text-xs text-slate-400">HRMS suite</p>
           </div>
         </div>
@@ -93,7 +93,7 @@ export default function Login() {
           <div className="lg:hidden flex items-center gap-3 mb-8">
             <img src="/logo.svg" alt="HRMS" className="w-10 h-10" />
             <div>
-              <p className="font-semibold text-slate-900">PeopleHub</p>
+              <p className="font-semibold text-slate-900">PeopleOS</p>
               <p className="text-xs text-slate-500">HRMS suite</p>
             </div>
           </div>
@@ -153,6 +153,12 @@ export default function Login() {
                   {showPassword ? 'Hide' : 'Show'}
                 </button>
               </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Link to="/forgot-password" className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">
+                Forgot password?
+              </Link>
             </div>
 
             <button type="submit" className="btn-primary w-full py-2.5" disabled={loading}>

@@ -43,7 +43,7 @@ export default function Register() {
         <div className="flex items-center gap-3 mb-6">
           <img src="/logo.svg" alt="HRMS" className="w-10 h-10" />
           <div>
-            <p className="font-semibold text-slate-900">PeopleHub</p>
+            <p className="font-semibold text-slate-900">PeopleOS</p>
             <p className="text-xs text-slate-500">Create your employee account</p>
           </div>
         </div>

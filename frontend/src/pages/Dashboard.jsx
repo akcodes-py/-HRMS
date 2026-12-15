@@ -96,6 +96,7 @@ export default function Dashboard() {
     )
   }
 
+  const isEmployee = user?.role === 'EMPLOYEE'
   const myToday = data?.me?.today
   const recorded = today?.record || myToday
   const checkedIn = myToday?.checked_in || recorded?.check_in
@@ -160,44 +161,79 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Headcount"
-          value={data.company.active_employees}
-          hint={`${data.company.probation} on probation · ${data.company.departments} departments`}
-          icon="users"
-          tone="indigo"
-        />
-        <StatCard
-          label="Present today"
-          value={`${data.today.present}/${data.company.active_employees}`}
-          hint={`${data.today.late} late · ${data.today.not_marked} not marked`}
-          icon="clock"
-          tone="emerald"
-        />
-        <StatCard
-          label="Pending approvals"
-          value={data.pending_actions.leave_requests}
-          hint={`${data.pending_actions.applications} candidates in pipeline`}
-          icon="calendar"
-          tone="amber"
-        />
-        <StatCard
-          label="Monthly payroll"
-          value={compactCurrency(data.company.monthly_payroll_cost)}
-          hint={
-            data.payroll.last_run
-              ? `Last run ${monthShort(data.payroll.last_run)} ${data.payroll.last_run_year} · ${compactCurrency(
-                  data.payroll.total_net_last_run,
-                )} net`
-              : 'No payroll processed yet'
-          }
-          icon="wallet"
-          tone="violet"
-        />
-      </div>
+      {isEmployee ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="My leave balance"
+            value={`${data.me?.leave_balance?.CASUAL ?? 0} casual`}
+            hint={`${data.me?.leave_balance?.SICK ?? 0} sick · ${data.me?.leave_balance?.EARNED ?? 0} earned left`}
+            icon="calendar"
+            tone="indigo"
+          />
+          <StatCard
+            label="My attendance today"
+            value={myToday?.status?.replaceAll('_', ' ') || 'Not marked'}
+            hint={`${myToday?.worked_hours ?? 0} hours logged`}
+            icon="clock"
+            tone="emerald"
+          />
+          <StatCard
+            label="My pending requests"
+            value={data.me?.pending_my_requests ?? 0}
+            hint={`${data.me?.approved_leaves_this_year ?? 0} approved this year`}
+            icon="check"
+            tone="amber"
+          />
+          <Link to="/natt-ai" className="card block p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Quick Natt AI</p>
+            <p className="mt-2 flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <Icon name="sparkles" className="h-5 w-5 text-indigo-500" /> Ask anything about HR
+            </p>
+            <p className="mt-1 text-xs text-slate-500">Leave, attendance, payslips &amp; policy — scoped to you.</p>
+          </Link>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Headcount"
+            value={data.company.active_employees}
+            hint={`${data.company.probation} on probation · ${data.company.departments} departments`}
+            icon="users"
+            tone="indigo"
+          />
+          <StatCard
+            label="Present today"
+            value={`${data.today.present}/${data.company.active_employees}`}
+            hint={`${data.today.late} late · ${data.today.not_marked} not marked`}
+            icon="clock"
+            tone="emerald"
+          />
+          <StatCard
+            label="Pending approvals"
+            value={data.pending_actions.leave_requests}
+            hint={`${data.pending_actions.applications} candidates in pipeline`}
+            icon="calendar"
+            tone="amber"
+          />
+          <StatCard
+            label="Monthly payroll"
+            value={compactCurrency(data.company.monthly_payroll_cost)}
+            hint={
+              Number(data.company.monthly_payroll_cost) > 0
+                ? data.payroll.last_run
+                  ? `${monthShort(data.payroll.last_run)} ${data.payroll.last_run_year} · ${data.payroll.payslip_count || data.company.active_employees} employees`
+                  : `${data.company.active_employees} employees · base salaries`
+                : 'No payroll processed yet'
+            }
+            icon="wallet"
+            tone="violet"
+          />
+        </div>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-3">
+        {!isEmployee && (
+        <>
         <div className="card xl:col-span-2">
           <div className="card-header">
             <div>
@@ -259,9 +295,12 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+        </>
+        )}
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3">
+        {!isEmployee && (
         <div className="card">
           <div className="card-header">
             <p className="card-title">Needs attention</p>
@@ -319,7 +358,8 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="card">
+        )}
+        <div className={isEmployee ? 'card xl:col-span-3' : 'card'}>
           <div className="card-header">
             <p className="card-title">Recent activity</p>
             {canManage && (
@@ -339,9 +379,8 @@ export default function Dashboard() {
                       <Icon name="shield" className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm text-slate-700 leading-snug">
-                        <span className="font-semibold">{entry.user_name}</span>{' '}
-                        {entry.description || `${entry.action.toLowerCase()} ${entry.model_name}`}
+                      <p className="text-sm text-slate-700 leading-snug dark:text-zinc-200">
+                        {entry.description || `${entry.actor || entry.user_name || 'Someone'} ${entry.action?.toLowerCase() || ''}`}
                       </p>
                       <p className="text-[11px] text-slate-400 mt-0.5">{relativeTime(entry.created_at)}</p>
                     </div>
@@ -352,6 +391,7 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {!isEmployee && (
         <div className="card">
           <div className="card-header">
             <p className="card-title">Upcoming birthdays</p>
@@ -382,14 +422,22 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
-        {[
-          { to: '/employees', icon: 'users', title: 'Employee directory', text: 'Search people, view profiles and org structure.' },
-          { to: '/payroll', icon: 'wallet', title: 'Run payroll', text: 'Generate payslips from attendance in one click.' },
-          { to: '/reports', icon: 'chart', title: 'People analytics', text: 'Headcount, cost and attendance insights.' },
-        ].map((tile) => (
+        {(isEmployee
+          ? [
+              { to: '/natt-ai', icon: 'sparkles', title: 'Ask Natt AI', text: 'Leave, attendance, payslips and policy — scoped to you.' },
+              { to: '/leaves', icon: 'calendar', title: 'My leave', text: 'Request time off and track approvals.' },
+              { to: '/meetings', icon: 'calendar', title: 'CredMeet', text: 'Book and manage your meetings.' },
+            ]
+          : [
+              { to: '/employees', icon: 'users', title: 'Employee directory', text: 'Search people, view profiles and org structure.' },
+              { to: '/payroll', icon: 'wallet', title: 'Run payroll', text: 'Generate payslips from attendance in one click.' },
+              { to: '/reports', icon: 'chart', title: 'People analytics', text: 'Headcount, cost and attendance insights.' },
+            ]
+        ).map((tile) => (
           <Link key={tile.to} to={tile.to} className="card p-5 hover:border-indigo-200 hover:shadow-md transition-all group">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3 group-hover:bg-indigo-600 group-hover:text-white transition-colors">
               <Icon name={tile.icon} className="w-5 h-5" />
