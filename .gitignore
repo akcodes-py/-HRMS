@@ -32,3 +32,17 @@ docker-compose.override.yml
 .pytest_cache/
 .coverage
 htmlcov/
+_refs/
+
+# Demo video: the published cut lives in brag-output/, the pipeline is reproducible
+brag-output/work/
+brag-output-2026-12-14-195428/work/*.png
+brag-output-2026-12-14-195428/work/brag-final.mp4
+brag-output-2026-12-14-195428/brag.mp4
+/s[0-9].html
+brag-run.txt
+brag-output-2026-12-14-195428/work/*.html
+brag-output-2026-12-14-195428/work/music.wav
+brag-output-2026-12-14-195428/brag.jpg
+brag-output-2026-12-14-195428/brag-plan.md
+brag-output-2026-12-14-195428/share-copy.txt
