@@ -21,6 +21,38 @@ The cut is reproducible: `brag-output-2026-12-14-195428/work/compose_scenes.py` 
 `assemble_v4.py` → `bake_poster.py`, published as `brag-output/brag.mp4` and
 `brag-output/brag.jpg`. See [brag-output/brag-plan.md](brag-output/brag-plan.md).
 
+## What's in it
+
+- **Multi-tenant workspace** — organizations, memberships and role-aware dashboards
+  (ADMIN / HR / MANAGER / EMPLOYEE) over employees, departments, attendance, leave and payroll.
+  Tenant isolation is enforced in Python (`TenantManager` raises without a bound tenant), never
+  in a prompt.
+- **Natt AI** — grounded policy answers with citations. Every request passes per-tenant quota,
+  PII masking, an injection screen, tool RBAC, hybrid BM25 + dense retrieval (RRF) and a
+  grounding threshold. State-changing tools stage a `PendingAction` until a human confirms.
+- **CredMeet** — interview slots, booking and cancellation, with fail-safe Google Calendar sync.
+- **Recruiting copilot** — resumes scored against a job description: matched skills,
+  scorecards and suggested interview questions.
+- **Interview suite** — AI voice and technical screens with an animated interviewer avatar,
+  live transcript and rubric scorecards; candidates join through a tokenised link.
+- **People analytics** — hiring funnel, grounded-answer rate, RBAC block counts, webhook and
+  email delivery in one hub, plus the latest eval report.
+- **Audit trail** — every semantic event is a SHA-256 hash-chained row (per-tenant advisory
+  lock), verified by `python manage.py verify_audit_chain`.
+- **Policy library** — upload, chunking and a BM25 + embedding index that Natt AI retrieves from.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| API | Django 6 + Django REST Framework, JWT (simplejwt) |
+| Database | MySQL 8 in the Docker demo; PostgreSQL in CI; SQLite for fast local tests |
+| Frontend | React 19 + Vite + Tailwind 4, linted with oxlint |
+| AI | OpenRouter (Muse Ember) primary, Groq fallback; deterministic guards around both |
+| Automation | n8n container, HMAC-signed outbound webhooks |
+| Cache | Upstash Redis (TLS) in dev/prod; per-worker LocMem in tests |
+| Serving | gunicorn `gthread` 5 workers × 4 threads behind nginx `:8090` |
+
 ## Architecture
 
 ```
@@ -79,9 +111,14 @@ The cut is reproducible: `brag-output-2026-12-14-195428/work/compose_scenes.py` 
 cp backend/.env.example backend/.env
 docker compose up --build -d
 docker compose exec backend python manage.py seed_demo_data
+docker compose exec backend python manage.py warm_cache
 ```
 
 Open http://127.0.0.1:8090.
+
+`backend/.env.example` documents every key: the database, `SECRET_KEY`, `REDIS_CACHE_URL`
+(optional — leave blank for a per-worker memory cache), the AI provider keys and
+`N8N_WEBHOOK_URL`. Integration keys can stay blank; those features degrade gracefully.
 
 Demo accounts (synthetic data):
 
@@ -91,20 +128,48 @@ Demo accounts (synthetic data):
 | Unicommerce | kavita.rao@unicommerce.demo / Hr@12345 | rohan.shah@unicommerce.demo / Employee@12345 |
 | Stellaro | meera.joshi@stellaro.demo / Hr@12345 | vikram.rao@stellaro.demo / Employee@12345 |
 
+## Performance and caching
+
+Budgets: p95 API latency under 500 ms, and a page renders its first meaningful frame with at
+most two blocking API calls.
+
+- Persistent DB connections (`DB_CONN_MAX_AGE=60`) and gunicorn `gthread` with `--preload`.
+- Only expensive aggregates are cached (dashboard and analytics, 300 s TTL). Every key embeds
+  the tenant id *and* a tenant cache generation that `CacheInvalidationMiddleware` bumps after
+  any successful non-auth write, so a TTL is a safety net, not the invalidation strategy.
+- The cache layer **fails open**: an unreachable Redis degrades to a miss (full aggregate
+  build, 1–3 s) instead of an HTTP 500. DRF throttles use a separate per-worker cache for the
+  same reason.
+- The frontend keeps repeated boot data (`/api/tenants/`) in `src/lib/bootCache.js`, cleared on
+  login/logout.
+- A cold aggregate still costs 1–3 s, which is why `manage.py warm_cache` runs after deploy.
+  Cold gunicorn *threads* also pay the MySQL connect and Redis TLS handshake once per thread;
+  those endpoints are not cached because they are fast when warm.
+
+Measured figures and the reasoning behind each choice live in [MEMORY.md](MEMORY.md).
+
 ## Tests and checks
+
+The full gate (mirrored by [.github/workflows/ci.yml](.github/workflows/ci.yml), which runs
+the backend against Postgres 16 and the frontend on Node 22) is:
 
 ```bash
 cd backend
-DB_ENGINE=sqlite DATABASE_URL= python manage.py test
+DB_ENGINE=sqlite DATABASE_URL= python -m pytest -q
+python manage.py makemigrations --check --dry-run
 python manage.py verify_audit_chain
 python manage.py run_ai_evals --offline
 ruff check .
-bandit -r . -ll
+bandit -r . -ll -x ./.venv
 
 cd ../frontend
 npm run lint
 npm run build
 ```
+
+On PowerShell set the database first: `$env:DB_ENGINE='sqlite'; $env:DATABASE_URL=''`.
+Test runs use an in-memory cache, so a remote Redis is never touched. Backend dependencies for
+the gate live in `backend/requirements-dev.txt`.
 
 Health probes: `GET /api/health/live/` and `GET /api/health/ready/`
 (PostgreSQL `SELECT 1` plus a zero-unapplied-migrations check).

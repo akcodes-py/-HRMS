@@ -138,10 +138,10 @@ avoids re-importing per worker. Cache only work that is expensive on *every* cal
   test DB) rather than `manage.py runserver` against it.
 
 ## Current state
-- Backend suite: 176 passed, 1 skipped (SQLite; the concurrency test is Postgres/MySQL only).
+- Backend suite: 183 passed, 1 skipped (SQLite; the concurrency test is Postgres/MySQL only).
 - Ruff, bandit, oxlint and the Vite build are clean.
 - CredMeet syncs bookings to Google Calendar on commit, fail-safe.
-- Everything after commit `5a74c5e` (production hardening, CredMeet, cache/perf work, docs,
-  video assets) is **uncommitted**.
+- The multi-tenant rewrite, CredMeet, cache/perf work, docs and video assets are committed and
+  pushed to `origin/main`.
 - Brag video: `brag-output/brag.mp4` (25.2 s, 1920×1080, 30 fps, h264+AAC); poster
   `brag-output/brag.jpg`. Sources in `brag-output-2026-12-14-195428/work/`.
