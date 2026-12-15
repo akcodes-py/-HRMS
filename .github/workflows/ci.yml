@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: hrms
+          POSTGRES_USER: hrms
+          POSTGRES_PASSWORD: hrms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hrms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_ENGINE: postgres
+      DB_NAME: hrms
+      DB_USER: hrms
+      DB_PASSWORD: hrms
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      SECRET_KEY: ci-secret-key
+      REDIS_CACHE_URL: ""
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check .
+      - name: Bandit
+        run: bandit -r . -ll -x ./.venv
+      - name: Django system checks
+        run: python manage.py check --fail-level ERROR
+      - name: Deployment checks
+        run: python manage.py check --deploy --fail-level ERROR
+      - name: Migration drift
+        run: python manage.py makemigrations --check --dry-run
+      - name: Pytest
+        run: pytest -q
+      - name: Migrate and seed
+        run: |
+          python manage.py migrate --noinput
+          python manage.py seed_demo_data
+      - name: Verify audit chain
+        run: python manage.py verify_audit_chain
+      - name: Offline AI evals
+        run: python manage.py run_ai_evals --offline
+      - name: Dependency audit
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+        continue-on-error: true
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm audit --audit-level=high
+        continue-on-error: true

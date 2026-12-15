@@ -1,0 +1,40 @@
+> Reference profile only. `backend/ruff.toml` is the enforced configuration today.
+> Adopt this file once the current violations are burned down, one rule family per PR.
+
+target-version = "py312"
+exclude = ["migrations", ".venv"]
+
+[lint]
+select = [
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "F",   # pyflakes
+  "I",   # import sorting
+  "B",   # bugbear
+  "S",   # bandit-equivalent security rules
+  "UP",  # pyupgrade
+  "C4",  # comprehensions
+  "DJ",  # django-specific rules
+  "RUF", # ruff-specific
+]
+ignore = [
+  "E501",   # long lines are handled by the formatter
+  "S101",   # asserts are fine in tests
+  "DJ001",  # null=True on text fields is a legacy pattern here
+]
+
+[per-file-ignores]
+"**/tests.py" = ["S105", "S106", "S311"]
+"**/test_*.py" = ["S105", "S106", "S311"]
+"**/migrations/*" = ["E501"]
+
+[lint.isort]
+known-first-party = [
+  "accounts", "assistant", "attendence", "audits", "config", "core",
+  "employees", "evals", "integrations", "jobs", "payroll", "policies",
+  "report", "services", "tenancy",
+]
+
+[format]
+quote-style = "double"
+indent-style = "space"
