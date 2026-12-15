@@ -132,7 +132,10 @@ class OpenRouterClient:
                 import httpx
 
                 response = httpx.post(
-                    OPENROUTER_URL, json=body, headers=headers, timeout=self.timeout
+                    OPENROUTER_URL,
+                    json = body,
+                    headers = headers,
+                    timeout = httpx.Timeout(self.timeout, connect = 5.0),
                 )
             except Exception as exc:  # network-level failure: retry like the SDK path
                 last_error = exc

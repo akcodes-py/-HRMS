@@ -19,6 +19,13 @@ class Attendance(models.Model):
         LEAVE = "LEAVE", "On leave"
         HOLIDAY = "HOLIDAY", "Holiday"
 
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_records",
+    )
     employee = models.ForeignKey(
         "employees.Employee", on_delete=models.CASCADE, related_name="attendance"
     )
@@ -88,6 +95,13 @@ class LeaveRequest(models.Model):
         REJECTED = "REJECTED", "Rejected"
         CANCELLED = "CANCELLED", "Cancelled"
 
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="leave_requests",
+    )
     employee = models.ForeignKey(
         "employees.Employee", on_delete=models.CASCADE, related_name="leave_requests"
     )

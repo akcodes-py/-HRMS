@@ -1,6 +1,12 @@
 from .utils import log_action
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+EXCLUDED_PREFIXES = (
+    "/api/auth/login/",
+    "/api/auth/refresh/",
+    "/api/auth/logout/",
+    "/api/health/",
+)
 
 
 class AuditMiddleware:
@@ -14,6 +20,7 @@ class AuditMiddleware:
         try:
             if (
                 request.path.startswith("/api/")
+                and not request.path.startswith(EXCLUDED_PREFIXES)
                 and request.method in WRITE_METHODS
                 and not getattr(request, "_audit_logged", False)
                 and response.status_code < 500

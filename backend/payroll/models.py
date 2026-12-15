@@ -50,6 +50,13 @@ class PayrollRun(models.Model):
         PROCESSED = "PROCESSED", "Processed"
         PUBLISHED = "PUBLISHED", "Published"
 
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payroll_runs",
+    )
     month = models.PositiveSmallIntegerField()
     year = models.PositiveSmallIntegerField()
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)

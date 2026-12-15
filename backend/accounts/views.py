@@ -29,12 +29,16 @@ class LoginView(TokenObtainPairView):
     def post(self, request, *args, **kwargs):
         response = super().post(request, *args, **kwargs)
         if response.status_code == 200:
+            actor = User.objects.filter(email=(request.data.get("email") or "").lower()).first()
             log_action(
                 request,
-                action="LOGIN",
+                action="AUTH_LOGIN",
                 model_name="User",
                 object_id=response.data.get("user", {}).get("id"),
-                description=f"User {request.data.get('email')} signed in",
+                description=f"{actor.full_name if actor else request.data.get('email')} signed in",
+                user=actor,
+                audit_status="ALLOWED",
+                metadata={"source": "auth_login"},
             )
         return response
 
@@ -140,3 +144,81 @@ class UserViewSet(viewsets.ModelViewSet):
             },
         }
         return Response(data)
+
+
+class RequestOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class VerifyOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    otp = serializers.CharField(max_length = 6, min_length = 6)
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    reset_token = serializers.CharField()
+    new_password = serializers.CharField(min_length = 8, write_only = True)
+
+
+class RequestOTPView(APIView):
+    permission_classes = [AllowAny]
+    throttle_scope = "forgot_password"
+
+    def post(self, request):
+        from .otp import request_otp
+
+        serializer = RequestOTPSerializer(data = request.data)
+        serializer.is_valid(raise_exception = True)
+        request_otp(serializer.validated_data["email"], request = request)
+        return Response(
+            {"detail": "If an account exists for this email, a reset code has been sent."}
+        )
+
+
+class VerifyOTPView(APIView):
+    permission_classes = [AllowAny]
+    throttle_scope = "forgot_password"
+
+    def post(self, request):
+        from .otp import verify_otp
+
+        serializer = VerifyOTPSerializer(data = request.data)
+        serializer.is_valid(raise_exception = True)
+        token, error = verify_otp(
+            serializer.validated_data["email"],
+            serializer.validated_data["otp"],
+            request = request,
+        )
+        if token is None:
+            return Response({"detail": error}, status = status.HTTP_400_BAD_REQUEST)
+        return Response({"reset_token": token})
+
+
+class ResetPasswordView(APIView):
+    permission_classes = [AllowAny]
+    throttle_scope = "forgot_password"
+
+    def post(self, request):
+        from django.contrib.auth.password_validation import validate_password
+
+        from .otp import reset_password
+
+        serializer = ResetPasswordSerializer(data = request.data)
+        serializer.is_valid(raise_exception = True)
+        try:
+            validate_password(serializer.validated_data["new_password"])
+        except Exception as exc:
+            return Response(
+                {"detail": " ".join(exc.messages) if hasattr(exc, "messages") else str(exc)},
+                status = status.HTTP_400_BAD_REQUEST,
+            )
+        ok, error = reset_password(
+            serializer.validated_data["email"],
+            serializer.validated_data["reset_token"],
+            serializer.validated_data["new_password"],
+            request = request,
+        )
+        if not ok:
+            return Response({"detail": error}, status = status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": "Password updated. Please sign in with your new password."})

@@ -8,6 +8,13 @@ class Conversation(models.Model):
 
     DEFAULT_TITLE = "New chat"
 
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ai_conversations",
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -53,3 +60,46 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.conversation_id} · {self.role} · {self.content[:40]}"
+
+
+class PendingAction(models.Model):
+    class Status(models.TextChoices):
+        PENDING_CONFIRMATION = "PENDING_CONFIRMATION", "Pending confirmation"
+        EXECUTED = "EXECUTED", "Executed"
+        CANCELLED = "CANCELLED", "Cancelled"
+        EXPIRED = "EXPIRED", "Expired"
+
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_actions",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="pending_actions",
+    )
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_actions",
+    )
+    action_type = models.CharField(max_length=60)
+    payload = models.JSONField(default=dict, blank=True)
+    summary = models.CharField(max_length=300, blank=True)
+    status = models.CharField(
+        max_length=24, choices=Status.choices, default=Status.PENDING_CONFIRMATION
+    )
+    result = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.action_type} #{self.pk} ({self.status})"

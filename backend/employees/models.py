@@ -65,6 +65,13 @@ class Employee(models.Model):
         TERMINATED = "TERMINATED", "Terminated"
 
     employee_id = models.CharField(max_length=20, unique=True, blank=True)
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="employees",
+    )
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -154,3 +161,33 @@ class Employee(models.Model):
         if not self.date_of_joining:
             return 0
         return round((timezone.localdate() - self.date_of_joining).days / 365.25, 1)
+
+
+class OnboardingPlan(models.Model):
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="onboarding_plans",
+    )
+    employee = models.ForeignKey(
+        Employee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="onboarding_plans",
+    )
+    candidate_name = models.CharField(max_length=150, blank=True)
+    checklist = models.JSONField(default=list, blank=True)
+    quiz = models.JSONField(default=list, blank=True)
+    quiz_score = models.PositiveSmallIntegerField(default=0)
+    quiz_total = models.PositiveSmallIntegerField(default=0)
+    learning_tasks = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Onboarding · {self.candidate_name or self.employee_id}"

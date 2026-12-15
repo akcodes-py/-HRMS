@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import JobApplication, JobPosting
+from .models import CandidateScreening, JobApplication, JobPosting
 
 
 class JobPostingSerializer(serializers.ModelSerializer):
@@ -86,6 +86,25 @@ class JobApplicationSerializer(serializers.ModelSerializer):
         if not 0 <= value <= 5:
             raise serializers.ValidationError("Rating must be between 0 and 5.")
         return value
+
+
+class CandidateScreeningSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CandidateScreening
+        fields = [
+            "id",
+            "tenant",
+            "job",
+            "candidate_name",
+            "fit_score",
+            "matched_skills",
+            "missing_skills",
+            "evidence_quotes",
+            "interview_questions",
+            "recommendation",
+            "created_at",
+        ]
+        read_only_fields = fields
 
 
 class StageMoveSerializer(serializers.Serializer):

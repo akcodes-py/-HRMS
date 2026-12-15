@@ -59,15 +59,21 @@ INSTALLED_APPS = [
     "audits.apps.AuditsConfig",
     "report.apps.ReportConfig",
     "assistant.apps.AssistantConfig",
+    "tenancy.apps.TenancyConfig",
+    "policies.apps.PoliciesConfig",
+    "integrations.apps.IntegrationsConfig",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "core.middleware.RequestIDMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.middleware.TenantContextMiddleware",
+    "core.middleware.CacheInvalidationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "audits.middleware.AuditMiddleware",
@@ -158,6 +164,61 @@ else:
         }
     }
 
+# Reuse the MySQL/Postgres connection between requests instead of paying a TCP
+# handshake plus auth round trip on every API call. SQLite opens a local file, so
+# persistent connections buy nothing there.
+CONN_MAX_AGE = int(os.getenv("DB_CONN_MAX_AGE", "60"))
+for _alias in DATABASES:
+    _engine = DATABASES[_alias]["ENGINE"]
+    DATABASES[_alias]["CONN_MAX_AGE"] = 0 if _engine.endswith("sqlite3") else CONN_MAX_AGE
+    DATABASES[_alias].setdefault("CONN_HEALTH_CHECKS", True)
+
+# ---------------------------------------------------------------------------
+# Cache
+# ---------------------------------------------------------------------------
+# Remote Redis (Upstash and friends) costs roughly 50 ms per command, so only
+# genuinely expensive aggregates are cached; cheap per-user reads are left to the
+# database and a reused connection. Without REDIS_CACHE_URL the cache is local to
+# each gunicorn worker and invalidation is best-effort.
+REDIS_CACHE_URL = os.getenv("REDIS_CACHE_URL", "").strip()
+
+# Tests never talk to the remote cache: they need determinism, and a shared key
+# could leak state between test runs.
+TESTING = "pytest" in sys.modules or "test" in sys.argv
+
+if REDIS_CACHE_URL and not TESTING:
+    CACHES = {
+        "default": {
+            "BACKEND": "core.cache_backend.FailOpenRedisCache",
+            "LOCATION": REDIS_CACHE_URL,
+            "TIMEOUT": 60,
+            "KEY_PREFIX": "peopleos",
+            "OPTIONS": {
+                "socket_connect_timeout": float(os.getenv("REDIS_CONNECT_TIMEOUT", "0.5")),
+                "socket_timeout": float(os.getenv("REDIS_SOCKET_TIMEOUT", "0.75")),
+                "socket_keepalive": True,
+                "health_check_interval": 30,
+                "retry_on_timeout": False,
+            },
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "peopleos-local",
+            "TIMEOUT": 60,
+        }
+    }
+
+CACHES["throttle"] = {
+    "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    "LOCATION": "peopleos-throttle",
+    "TIMEOUT": 3600,
+}
+
+CACHE_DASHBOARD_SECONDS = int(os.getenv("CACHE_DASHBOARD_SECONDS", "300"))
+CACHE_ANALYTICS_SECONDS = int(os.getenv("CACHE_ANALYTICS_SECONDS", "300"))
 # ---------------------------------------------------------------------------
 # Auth
 # ---------------------------------------------------------------------------
@@ -192,7 +253,10 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
-    "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_PERMISSION_CLASSES": (
+        "core.tenant_context.TenantContextPermission",
+        "rest_framework.permissions.IsAuthenticated",
+    ),
     "DEFAULT_FILTER_BACKENDS": (
         "django_filters.rest_framework.DjangoFilterBackend",
         "rest_framework.filters.SearchFilter",
@@ -202,12 +266,32 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 20,
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "DEFAULT_THROTTLE_CLASSES": ("rest_framework.throttling.AnonRateThrottle",),
+    "DEFAULT_THROTTLE_CLASSES": (
+        "config.throttling.LocalAnonRateThrottle",
+        "config.throttling.LocalUserRateThrottle",
+    ),
     "DEFAULT_THROTTLE_RATES": {
         "anon": "120/min",
+        "user": "4000/hour",
         "natt_ai": os.getenv("NATT_AI_RATE", "120/hour"),
+        "forgot_password": os.getenv("FORGOT_PASSWORD_RATE", "10/hour"),
     },
 }
+
+EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "25"))
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").strip()
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "PeopleOS <no-reply@peopleos.local>")
+if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = os.getenv(
+        "EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+    )
+else:
+    EMAIL_BACKEND = os.getenv(
+        "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+    )
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=int(os.getenv("ACCESS_TOKEN_MINUTES", "120"))),
@@ -262,7 +346,7 @@ NATT_AI = {
     "MODEL": _NATT_AI_MODEL,
     "MAX_TOKENS": int(os.getenv("NATT_AI_MAX_TOKENS", "2500")),
     "TEMPERATURE": float(os.getenv("NATT_AI_TEMPERATURE", "0.3")),
-    "TIMEOUT_SECONDS": float(os.getenv("NATT_AI_TIMEOUT", "45")),
+    "TIMEOUT_SECONDS": float(os.getenv("NATT_AI_TIMEOUT", "15")),
     "RETENTION_DAYS": int(os.getenv("NATT_AI_RETENTION_DAYS", "30")),
     "CONTEXT_TOKEN_BUDGET": int(os.getenv("NATT_AI_CONTEXT_BUDGET", "6000")),
     "KEEP_RECENT_MESSAGES": int(os.getenv("NATT_AI_KEEP_RECENT", "8")),
@@ -283,6 +367,14 @@ N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "").strip()
 N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET", "").strip()
 N8N_TIMEOUT_SECONDS = float(os.getenv("N8N_TIMEOUT", "5"))
 
+FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://127.0.0.1:8090").strip()
+
+GOOGLE_OAUTH = {
+    "CLIENT_ID": os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+    "CLIENT_SECRET": os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
+    "REDIRECT_URI": os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
+}
+
 # ---------------------------------------------------------------------------
 # OpenAPI (drf-spectacular) — served at /api/schema/ and /api/docs/
 # ---------------------------------------------------------------------------
@@ -295,20 +387,27 @@ SPECTACULAR_SETTINGS = {
 
 # Tests create many users; the default PBKDF2 hasher dominates suite time
 # (~148s for 77 tests). Use the fast MD5 hasher for test runs only.
-if "test" in sys.argv:
+if "test" in sys.argv or "pytest" in sys.argv[0]:
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {"()": "core.middleware.RequestIDLogFilter"},
+    },
     "formatters": {
         "verbose": {
-            "format": "[{asctime}] {levelname} {name}: {message}",
+            "format": "[{asctime}] {levelname} req={request_id} {name}: {message}",
             "style": "{",
         },
     },
     "handlers": {
-        "console": {"class": "logging.StreamHandler", "formatter": "verbose"},
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "verbose",
+            "filters": ["request_id"],
+        },
     },
     "root": {"handlers": ["console"], "level": os.getenv("LOG_LEVEL", "INFO")},
 }

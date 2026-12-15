@@ -216,6 +216,9 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
         qs = LeaveRequest.objects.select_related(
             "employee__user", "reviewed_by"
         ).all()
+        tenant = getattr(user, "tenant", None)
+        if tenant is not None:
+            qs = qs.filter(employee__tenant=tenant)
         if user.is_admin or user.is_hr:
             return qs
         employee = getattr(user, "employee", None)
@@ -250,6 +253,7 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
                 "end_date": str(leave.end_date),
                 "days": leave.days,
             },
+            tenant=getattr(employee, "tenant", None),
         )
 
     @action(detail=True, methods=["post"], permission_classes=[IsManagerOrAbove])
@@ -282,6 +286,7 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
                 "reviewed_by": request.user.email,
                 "review_comment": leave.review_comment,
             },
+            tenant=getattr(leave.employee, "tenant", None),
         )
         return Response(LeaveRequestSerializer(leave).data)
 
@@ -306,6 +311,7 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
                 "start_date": str(leave.start_date),
                 "end_date": str(leave.end_date),
             },
+            tenant=getattr(leave.employee, "tenant", None),
         )
         return Response(LeaveRequestSerializer(leave).data)
 

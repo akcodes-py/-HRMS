@@ -25,6 +25,17 @@ class IsAdminOrHR(BasePermission):
         )
 
 
+class IsHRAdmin(BasePermission):
+    message = "Only HR admins can perform this action."
+
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and (request.user.role in {"ADMIN", "HR"} or request.user.is_admin)
+        )
+
+
 class IsManagerOrAbove(BasePermission):
     message = "Only managers or above can perform this action."
 

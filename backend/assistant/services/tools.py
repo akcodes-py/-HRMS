@@ -22,6 +22,10 @@ from employees.models import Department, Employee
 from jobs.models import JobApplication, JobPosting
 from payroll.models import PayrollRun, Payslip
 
+from assistant.models import PendingAction
+from policies.services import grounded_policy_answer
+from tenancy.utils import get_tenant
+
 from .verifier import verify_tool_call
 
 logger = logging.getLogger(__name__)
@@ -84,6 +88,9 @@ def _scoped_employees(user):
     queryset = Employee.objects.select_related(
         "user", "department", "designation", "manager__user"
     )
+    tenant = getattr(user, "tenant", None)
+    if tenant is not None:
+        queryset = queryset.filter(Q(tenant=tenant) | Q(tenant__isnull=True))
     if user.is_admin or user.is_hr:
         return queryset
     employee = _employee(user)
@@ -221,6 +228,66 @@ def apply_leave(user, leave_type, start_date, end_date, reason):
             f"({leave.days} day(s)). Status: pending approval."
         ),
         "leave": _leave_row(leave),
+    }
+
+
+def search_company_policy(user, query):
+    tenant = get_tenant(user = user)
+    result = grounded_policy_answer(str(query or ""), tenant, user.role)
+    result["tenant"] = tenant.slug if tenant else ""
+    result["role"] = user.role
+    return result
+
+
+def draft_leave_request(user, leave_type, start_date, end_date, reason):
+    employee = _employee(user)
+    leave_type = str(leave_type or "").upper()
+    if leave_type not in LeaveRequest.LeaveType.values:
+        _fail("leave_type must be one of CASUAL, SICK, EARNED, UNPAID, MATERNITY or PATERNITY.")
+    start = _parse_date(start_date, "start_date")
+    end = _parse_date(end_date, "end_date")
+    if start is None or end is None:
+        _fail("Both start_date and end_date are required.")
+    if not reason or not str(reason).strip():
+        _fail("A short reason is required for a leave request.")
+    if end < start:
+        start, end = end, start
+    balance = attendance_services.leave_balance_for(employee, start.year)
+    remaining = {row["leave_type"]: row["remaining"] for row in balance["balances"]}
+    days = (end - start).days + 1
+    if leave_type in remaining and remaining[leave_type] < days:
+        _fail(
+            f"Insufficient {leave_type.lower()} balance: {remaining[leave_type]} day(s) left, "
+            f"but this request needs {days} day(s)."
+        )
+    payload = {
+        "leave_type": leave_type,
+        "start_date": start.isoformat(),
+        "end_date": end.isoformat(),
+        "reason": str(reason).strip(),
+        "days": days,
+    }
+    summary = (
+        f"{leave_type.title()} leave for {days} day(s), {start:%d %b %Y} to {end:%d %b %Y}. "
+        f"Reason: {payload['reason']}"
+    )
+    pending = PendingAction.objects.create(
+        tenant=getattr(user, "tenant", None),
+        user=user,
+        action_type="draft_leave_request",
+        payload=payload,
+        summary=summary,
+    )
+    return {
+        "ok": True,
+        "summary": f"Draft ready — please confirm before I submit it. {summary}",
+        "pending_action": {
+            "id": pending.pk,
+            "action_type": pending.action_type,
+            "status": pending.status,
+            "summary": summary,
+            "payload": payload,
+        },
     }
 
 
@@ -945,6 +1012,31 @@ TOOLS = {
             PEOPLE_ROLES,
         ),
         Tool(
+            "search_company_policy",
+            "Search the company's policy documents (leave, WFH, benefits, IT/HR policy) with citations. Use for any policy question.",
+            _schema({"query": {"type": "string", "description": "Policy question or keywords"}}, ["query"]),
+            search_company_policy,
+            ALL_ROLES,
+        ),
+        Tool(
+            "draft_leave_request",
+            "Draft a leave request for the signed-in user WITHOUT submitting it. Creates a confirmation card the user must approve. Only call after leave type, start date, end date and reason are known.",
+            _schema(
+                {
+                    "leave_type": {
+                        "type": "string",
+                        "enum": ["CASUAL", "SICK", "EARNED", "UNPAID", "MATERNITY", "PATERNITY"],
+                    },
+                    "start_date": {"type": "string", "description": "ISO date YYYY-MM-DD"},
+                    "end_date": {"type": "string", "description": "ISO date YYYY-MM-DD"},
+                    "reason": {"type": "string", "description": "Short reason for the request"},
+                },
+                ["leave_type", "start_date", "end_date", "reason"],
+            ),
+            draft_leave_request,
+            ALL_ROLES,
+        ),
+        Tool(
             "get_payroll_summary",
             "Get recent payroll runs and totals (HR and admin only).",
             _schema({"year": {"type": "integer"}}),
@@ -1019,14 +1111,32 @@ _EMPLOYEE_CODE_TOOLS = frozenset(
 )
 
 
-def _audit_tool_call(user, name, ok, error=""):
+def _audit_tool_call(user, name, ok, error="", result=None):
+    from audits.models import AuditLog
+
+    metadata = {"source": "natt_ai", "tool": name, "ok": ok, "error": error[:200]}
+    if result is not None:
+        if result.get("grounded") is not None:
+            metadata["grounded"] = bool(result.get("grounded"))
+        if result.get("citations") is not None:
+            metadata["citations"] = len(result.get("citations") or [])
+    if not ok:
+        action = AuditLog.Action.RBAC_BLOCKED
+    elif name == "search_company_policy":
+        action = AuditLog.Action.POLICY_QUERY
+    else:
+        action = AuditLog.Action.AI_TOOL_CALL
     log_action(
         None,
-        action="AI_TOOL_CALL",
+        action=action,
         model_name="AssistantTool",
         description=f"Natt AI tool {name} {'allowed' if ok else 'blocked'} for role {user.role}",
         user=user,
-        metadata={"source": "natt_ai", "tool": name, "ok": ok, "error": error[:200]},
+        tenant=getattr(user, "tenant", None),
+        audit_status=AuditLog.Status.ALLOWED if ok else AuditLog.Status.BLOCKED,
+        tool_name=name,
+        reason=error[:300],
+        metadata=metadata,
     )
 
 
@@ -1069,5 +1179,5 @@ def execute(user, name, arguments, user_text=""):
         _audit_tool_call(user, name, False, "handler error")
         return {"ok": False, "error": "That action could not be completed."}
 
-    _audit_tool_call(user, name, True)
+    _audit_tool_call(user, name, True, result=result)
     return result

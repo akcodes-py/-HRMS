@@ -37,6 +37,13 @@ class User(AbstractUser):
         EMPLOYEE = "EMPLOYEE", "Employee"
 
     email = models.EmailField(unique=True)
+    tenant = models.ForeignKey(
+        "tenancy.Organization",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="users",
+    )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.EMPLOYEE)
     phone = models.CharField(max_length=20, blank=True)
     address = models.CharField(max_length=250, blank=True)
@@ -85,3 +92,18 @@ class User(AbstractUser):
         if self.role == self.Role.ADMIN:
             self.is_staff = True
         super().save(*args, **kwargs)
+
+
+class PasswordResetOTP(models.Model):
+    email = models.EmailField(db_index = True)
+    otp_hash = models.CharField(max_length = 64)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default = 0)
+    is_used = models.BooleanField(default = False)
+    created_at = models.DateTimeField(auto_now_add = True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"OTP for {self.email} ({'used' if self.is_used else 'pending'})"

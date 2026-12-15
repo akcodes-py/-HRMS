@@ -250,3 +250,132 @@ class WorkflowTemplateTests(TestCase):
                 node_types & {"n8n-nodes-base.webhook", "n8n-nodes-base.scheduleTrigger"},
                 f"{path.name} has no trigger node",
             )
+
+
+class PlatformEmailTests(APITestCase):
+    def setUp(self):
+        from tenancy.models import Organization
+
+        self.tenant_a = Organization.objects.create(
+            slug="snapdeal", name="Snapdeal", business_unit="Marketplace", accent_color="rose"
+        )
+        self.tenant_b = Organization.objects.create(
+            slug="unicommerce", name="Unicommerce", business_unit="B2B SaaS", accent_color="sky"
+        )
+        self.hr = User.objects.create_user(
+            username="mailhr",
+            email="mailhr@example.com",
+            password="Pass@12345",
+            role=User.Role.HR,
+            tenant=self.tenant_a,
+        )
+        self.employee = User.objects.create_user(
+            username="mailemp",
+            email="mailemp@example.com",
+            password="Pass@12345",
+            role=User.Role.EMPLOYEE,
+            tenant=self.tenant_a,
+        )
+
+    def test_send_platform_email_logs_console_status(self):
+        from services.email_service import send_platform_email
+
+        record = send_platform_email(
+            self.tenant_a,
+            "candidate@example.com",
+            "Hello",
+            "candidate.shortlisted",
+            "<p>Hi</p>",
+            "Hi",
+        )
+        self.assertIsNotNone(record)
+        self.assertEqual(record.status, "CONSOLE")
+        self.assertEqual(record.tenant, self.tenant_a)
+
+    def test_smtp_failure_is_failsafe_and_logged(self):
+        from services.email_service import send_platform_email
+
+        with patch(
+            "services.email_service.EmailMultiAlternatives.send",
+            side_effect=RuntimeError("SMTP down"),
+        ):
+            record = send_platform_email(
+                self.tenant_a,
+                "candidate@example.com",
+                "Hello",
+                "interview.scheduled",
+                "<p>Hi</p>",
+                "Hi",
+            )
+        self.assertIsNotNone(record)
+        self.assertEqual(record.status, "FAILED")
+        self.assertIn("SMTP down", record.error_message)
+
+    def test_email_logs_tenant_isolation(self):
+        from .models import EmailLog
+
+        EmailLog.objects.create(
+            tenant=self.tenant_a,
+            recipient_email="a@example.com",
+            subject="A",
+            event_type="auth.otp_requested",
+            status=EmailLog.Status.CONSOLE,
+        )
+        EmailLog.objects.create(
+            tenant=self.tenant_b,
+            recipient_email="b@example.com",
+            subject="B",
+            event_type="auth.otp_requested",
+            status=EmailLog.Status.SENT,
+        )
+        self.client.force_authenticate(self.hr)
+        response = self.client.get(
+            reverse("system-email-logs"), HTTP_X_TENANT_SLUG="snapdeal"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        recipients = {row["recipient_email"] for row in response.data}
+        self.assertEqual(recipients, {"a@example.com"})
+
+    def test_otp_flow_creates_email_log(self):
+        from accounts.models import PasswordResetOTP
+        from accounts.otp import hash_otp
+
+        self.client.post(
+            reverse("forgot-password-request-otp"),
+            {"email": "mailemp@example.com"},
+            format="json",
+        )
+        from .models import EmailLog
+
+        entry = EmailLog.objects.filter(event_type="auth.otp_requested").first()
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.recipient_email, "mailemp@example.com")
+        record = PasswordResetOTP.objects.filter(email="mailemp@example.com").first()
+        record.otp_hash = hash_otp("654321")
+        record.save()
+        verify = self.client.post(
+            reverse("forgot-password-verify-otp"),
+            {"email": "mailemp@example.com", "otp": "654321"},
+            format="json",
+        )
+        self.assertEqual(verify.status_code, status.HTTP_200_OK)
+        reset = self.client.post(
+            reverse("forgot-password-reset"),
+            {
+                "email": "mailemp@example.com",
+                "reset_token": verify.data["reset_token"],
+                "new_password": "BrandNew@12345",
+            },
+            format="json",
+        )
+        self.assertEqual(reset.status_code, status.HTTP_200_OK)
+        confirmation = EmailLog.objects.filter(event_type="auth.password_reset").first()
+        self.assertIsNotNone(confirmation)
+
+    def test_test_email_endpoint(self):
+        self.client.force_authenticate(self.hr)
+        response = self.client.post(reverse("system-test-email"), {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+        from .models import EmailLog
+
+        self.assertTrue(EmailLog.objects.filter(event_type="system.test_email").exists())

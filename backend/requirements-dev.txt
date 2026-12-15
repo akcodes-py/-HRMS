@@ -1,0 +1,6 @@
+ruff
+bandit
+pytest
+pytest-django
+pip-audit
+pre-commit

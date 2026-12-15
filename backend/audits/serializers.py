@@ -6,6 +6,8 @@ from .models import AuditLog
 class AuditLogSerializer(serializers.ModelSerializer):
     user_name = serializers.SerializerMethodField()
     user_email = serializers.CharField(source="user.email", read_only=True, default="")
+    tenant_slug = serializers.CharField(source="tenant.slug", read_only=True, default="")
+    tenant_name = serializers.CharField(source="tenant.name", read_only=True, default="")
 
     class Meta:
         model = AuditLog
@@ -14,6 +16,13 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "user",
             "user_name",
             "user_email",
+            "tenant",
+            "tenant_slug",
+            "tenant_name",
+            "role",
+            "tool_name",
+            "status",
+            "reason",
             "action",
             "model_name",
             "object_id",

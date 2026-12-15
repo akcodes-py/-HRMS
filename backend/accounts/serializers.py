@@ -17,6 +17,8 @@ class UserBriefSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
     employee_id = serializers.SerializerMethodField()
+    tenant_slug = serializers.SerializerMethodField()
+    tenant_name = serializers.SerializerMethodField()
     password = serializers.CharField(write_only=True, required=False)
 
     class Meta:
@@ -41,6 +43,8 @@ class UserSerializer(serializers.ModelSerializer):
             "date_joined",
             "last_login",
             "employee_id",
+            "tenant_slug",
+            "tenant_name",
             "password",
         ]
         read_only_fields = ["id", "date_joined", "last_login", "is_staff"]
@@ -48,6 +52,14 @@ class UserSerializer(serializers.ModelSerializer):
     def get_employee_id(self, obj):
         employee = getattr(obj, "employee", None)
         return employee.employee_id if employee else None
+
+    def get_tenant_slug(self, obj):
+        tenant = getattr(obj, "tenant", None)
+        return tenant.slug if tenant else None
+
+    def get_tenant_name(self, obj):
+        tenant = getattr(obj, "tenant", None)
+        return tenant.name if tenant else None
 
     def validate_email(self, value):
         value = value.lower()

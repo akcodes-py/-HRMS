@@ -13,10 +13,11 @@ logging in ``audits.utils.log_action``).
 
 import hashlib
 import hmac
+import http.client
 import json
 import logging
-import urllib.error
-import urllib.request
+
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.utils import timezone
@@ -62,21 +63,36 @@ def build_payload(event, data=None):
 
 
 def _send(url, body: bytes, headers: dict):
-    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Webhook URL must be http or https.")
+    connection_class = (
+        http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    )
     timeout = getattr(settings, "N8N_TIMEOUT_SECONDS", 5)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    connection = connection_class(parsed.hostname, parsed.port, timeout = timeout)
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    try:
+        connection.request("POST", path, body = body, headers = headers)
+        response = connection.getresponse()
         return response.status
+    finally:
+        connection.close()
 
 
-def emit_event(event, data=None) -> bool:
+def emit_event(event, data=None, tenant=None) -> bool:
     """POST a domain event to every configured n8n webhook.
+
+    Every call also records a WebhookEvent row (tenant-scoped when a tenant is
+    supplied) so the analytics webhook feed reflects activity even when no
+    external endpoint is configured.
 
     Returns True if at least one delivery succeeded. A failing endpoint
     never prevents delivery to the others, and never raises.
     """
     urls = webhook_urls()
-    if not urls:
-        return False
     body = json.dumps(build_payload(event, data)).encode()
     headers = {"Content-Type": "application/json", "X-HRMS-Event": event}
     secret = webhook_secret()
@@ -89,4 +105,23 @@ def emit_event(event, data=None) -> bool:
             delivered = True
         except Exception:  # never break the primary operation
             logger.exception("Failed to emit n8n event %s to %s", event, url)
+    try:
+        from .models import WebhookEvent
+
+        WebhookEvent.objects.create(
+            tenant=tenant,
+            event_type=event,
+            payload=build_payload(event, data),
+            target_url=", ".join(urls),
+            status=(
+                WebhookEvent.Status.DELIVERED
+                if delivered
+                else WebhookEvent.Status.QUEUED
+                if urls
+                else WebhookEvent.Status.LOCAL
+            ),
+            response_code=200 if delivered else None,
+        )
+    except Exception:
+        logger.exception("Failed to record webhook event %s", event)
     return delivered

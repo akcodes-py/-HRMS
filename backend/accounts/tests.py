@@ -119,3 +119,94 @@ class AuthenticationTests(APITestCase):
         self.client.force_authenticate(self.admin)
         response = self.client.get(reverse("user-list"))
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class ForgotPasswordOTPTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="otpuser",
+            email="otp@example.com",
+            password="OldPass@12345",
+            role=User.Role.EMPLOYEE,
+        )
+
+    def _request_otp(self):
+        response = self.client.post(
+            reverse("forgot-password-request-otp"),
+            {"email": "otp@example.com"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        from .models import PasswordResetOTP
+
+        record = PasswordResetOTP.objects.filter(email="otp@example.com").order_by("-created_at").first()
+        return record
+
+    def test_full_otp_reset_flow(self):
+        from .otp import hash_otp
+
+        record = self._request_otp()
+        self.assertIsNotNone(record)
+        self.assertEqual(len(record.otp_hash), 64)
+        self.assertNotEqual(record.otp_hash, "123456")
+        otp = "000000"
+        record.otp_hash = hash_otp(otp)
+        record.save()
+        verify = self.client.post(
+            reverse("forgot-password-verify-otp"),
+            {"email": "otp@example.com", "otp": otp},
+            format="json",
+        )
+        self.assertEqual(verify.status_code, status.HTTP_200_OK)
+        token = verify.data["reset_token"]
+        reset = self.client.post(
+            reverse("forgot-password-reset"),
+            {
+                "email": "otp@example.com",
+                "reset_token": token,
+                "new_password": "NewStrong@12345",
+            },
+            format="json",
+        )
+        self.assertEqual(reset.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("NewStrong@12345"))
+
+    def test_otp_expiry_and_max_attempts(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from .models import PasswordResetOTP
+        from .otp import hash_otp
+
+        record = self._request_otp()
+        record.otp_hash = hash_otp("111111")
+        record.expires_at = timezone.now() - timedelta(minutes=1)
+        record.save()
+        expired = self.client.post(
+            reverse("forgot-password-verify-otp"),
+            {"email": "otp@example.com", "otp": "111111"},
+            format="json",
+        )
+        self.assertEqual(expired.status_code, status.HTTP_400_BAD_REQUEST)
+
+        record2 = self._request_otp()
+        record2.otp_hash = hash_otp("222222")
+        record2.attempts = 5
+        record2.save()
+        locked = self.client.post(
+            reverse("forgot-password-verify-otp"),
+            {"email": "otp@example.com", "otp": "222222"},
+            format="json",
+        )
+        self.assertEqual(locked.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Too many", locked.data["detail"])
+
+    def test_unknown_email_returns_generic_success(self):
+        response = self.client.post(
+            reverse("forgot-password-request-otp"),
+            {"email": "nobody@example.com"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
