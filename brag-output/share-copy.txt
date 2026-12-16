@@ -1,2 +1,0 @@
-PeopleOS v4 — the AI HR Operating System. Multi-tenant for Snapdeal, Unicommerce & Stellaro. Role-aware dashboards, grounded policy RAG with citations, HITL agentic actions, AI recruiting + voice interview suite with rubric scorecards, CredMeet meeting booking, onboarding with policy quizzes, people analytics with governance metrics, and a full email/webhook automation hub — in light or dark mode. Every action attributed. Every block logged. github.com/akcodes-py/-HRMS
-

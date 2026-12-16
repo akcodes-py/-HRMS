@@ -1,48 +1,68 @@
-# Python
+# --- Secrets & Environment ---
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.local
+.env.docker
+
+# --- Python / Django ---
 __pycache__/
 *.py[cod]
-*.egg-info/
+*$py.class
 .venv/
 venv/
 env/
-
-# Django
+*.egg-info/
+*.sqlite3
 db.sqlite3
 db.sqlite3-journal
-/staticfiles/
-/media/
-.env
+staticfiles/
+media/
 *.log
 
-# Node / frontend
-node_modules/
-dist/
-.vite/
-frontend/.env
-frontend/.env.local
+# --- Testing, Linting & Coverage ---
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage/
+htmlcov/
+.mypy_cache/
+.eslintcache
+*.tsbuildinfo
 
-# Docker
-.env.docker
+# --- Node / React / Vite ---
+node_modules/
+frontend/dist/
+dist/
+build/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# --- IDE & OS Files ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Docker ---
 docker-compose.override.yml
 
-# Tooling
-.idea/
-.vscode/
-.DS_Store
-.pytest_cache/
-.coverage
-htmlcov/
+# --- Local scratch / tooling ---
 _refs/
+.playwright-mcp/
+*.tmp
+*.bak
 
-# Demo video: the published cut lives in brag-output/, the pipeline is reproducible
-brag-output/work/
-brag-output-2026-12-14-195428/work/*.png
-brag-output-2026-12-14-195428/work/brag-final.mp4
-brag-output-2026-12-14-195428/brag.mp4
+# --- Demo video: only the published cut and its poster are tracked ---
+brag-output/*
+!brag-output/brag.mp4
+!brag-output/brag.jpg
+brag-output-*/
 /s[0-9].html
 brag-run.txt
-brag-output-2026-12-14-195428/work/*.html
-brag-output-2026-12-14-195428/work/music.wav
-brag-output-2026-12-14-195428/brag.jpg
-brag-output-2026-12-14-195428/brag-plan.md
-brag-output-2026-12-14-195428/share-copy.txt

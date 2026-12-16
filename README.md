@@ -17,9 +17,8 @@ the seven scenes walk the workspace dashboard, Natt AI's grounded answers, CredM
 the recruiting copilot, the AI interview suite, people analytics and the hash-chained audit
 trail.
 
-The cut is reproducible: `brag-output-2026-12-14-195428/work/compose_scenes.py` →
-`assemble_v4.py` → `bake_poster.py`, published as `brag-output/brag.mp4` and
-`brag-output/brag.jpg`. See [brag-output/brag-plan.md](brag-output/brag-plan.md).
+Only the published cut and its poster are committed (`brag-output/brag.mp4`,
+`brag-output/brag.jpg`); the capture and assembly scripts stay local.
 
 ## What's in it
 
