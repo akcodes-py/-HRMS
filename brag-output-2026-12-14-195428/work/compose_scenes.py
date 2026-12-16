@@ -1,9 +1,10 @@
 """Compose the 1920x1080 brag scene stills from fresh screenshots.
 
-Chromium cannot be driven at an exact 1920x1080 CSS viewport on this machine
-(page zoom makes the layout viewport drift), so the caption bar is drawn with
-Pillow instead of rendering `make_scenes.py`'s HTML. The output is byte-for-byte
-1920x1080, which is what `assemble_v4.py` expects.
+The caption bar is drawn with Pillow instead of rendering `make_scenes.py`'s
+HTML, so the cut stays reproducible even when the browser's zoom changes. The
+screenshots themselves are captured with viewport emulation at 1920x1080 CSS and
+device pixel ratio 1, using a "css"-scaled screenshot; the output here is
+byte-for-byte 1920x1080, which is what `assemble_v4.py` expects.
 
 Run from this directory:  python compose_scenes.py
 """

@@ -128,6 +128,9 @@ avoids re-importing per worker. Cache only work that is expensive on *every* cal
   backend venv.
 - Browser screenshots must be written under `C:\Users\Atul Kumar\AppData\Local\Temp\opencode`
   (configured file root), and scrollbars must be hidden for exact 1920×1080 captures.
+- Playwright's own viewport/DPR is stuck at 2880 CSS / 0.667 because of browser zoom; the
+  browse relay's `emulate({ viewport: { width: 1920, height: 1080, deviceScaleFactor: 1 } })`
+  plus `screenshot({ scale: "css" })` is the reliable native-resolution capture path.
 - A Python decorator (`@contextmanager`) must never be left above a class definition; the class
   becomes the decorated callable and Django silently returns a function instead of a response.
 - Tests run with LocMem cache and bypass Redis entirely (`TESTING` guard in settings) so a

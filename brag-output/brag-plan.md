@@ -2,10 +2,10 @@
 
 **Angle:** The AI HR Operating System with production-readiness hardening: role-aware dashboards, tenant isolation, grounded Natt AI, CredMeet, and governance analytics.
 **Hook:** "HR that answers back." (PeopleOS branding)
-**Tone:** default. Landscape 1920×1080, 30fps, 25.2s. Static slides + smooth slideleft transitions (no zoom).
+**Tone:** default. Landscape 1920×1080, 30fps, 25.2s. Static slides + smooth fade-through-black transitions (no zoom).
 **Music:** 120 BPM synthesized loop; cuts on beats.
 
-## Storyboard (9 slides, 0.6s slide transitions)
+## Storyboard (9 slides, 0.6s fade-through-black transitions)
 | # | Slide | Caption |
 |---|-------|---------|
 | 1 | Hook card | "HR that answers back." |
@@ -30,12 +30,13 @@ intermediate mp4s are gitignored because they are rebuildable:
 1. `python compose_scenes.py` — Pillow composite of `shot-*.png` screenshots + gradient caption
    bar into `s2.png … s8.png` (exact 1920×1080; Chromium cannot be pinned to that CSS
    viewport on this machine).
-2. `python assemble_v4.py` — slideleft xfade across `s1…s9.png` at 1920×1080, 30 fps.
+2. `python assemble_v4.py` — fade-through-black transitions across `s1…s9.png` at 1920×1080, 30 fps.
 3. `python bake_poster.py` — extract the 1.5 s frame as `brag.jpg`, then bake it in as frame 0
    so the poster matches the first painted frame.
 
 The screenshots and the title/outro cards (`s1`, `s9`) are captured, not generated; re-capture
 them with the readiness gate in `WORKFLOWS.md` (no `.animate-spin`, no skeleton, API resource
-count stable). The audio bed is embedded in `brag.mp4`; extract it with
+count stable) at a native 1920×1080 CSS viewport with device pixel ratio 1. The audio bed is
+embedded in `brag.mp4`; extract it with
 `ffmpeg -i brag-output/brag.mp4 -vn music.wav` if you need to re-assemble.
 

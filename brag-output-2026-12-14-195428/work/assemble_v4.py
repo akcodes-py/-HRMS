@@ -1,4 +1,4 @@
-"""Assemble the v4 brag video: 9 static stills -> slideleft transitions -> music."""
+"""Assemble the v4 brag video: 9 static stills -> fade-through-black transitions -> music."""
 
 import subprocess
 
@@ -23,7 +23,7 @@ previous = "v0"
 for index in range(1, len(DURS)):
     out = f"x{index}"
     filters.append(
-        f"[{previous}][v{index}]xfade=transition=slideleft:duration={XF}:offset={offset:.2f}[{out}]"
+        f"[{previous}][v{index}]xfade=transition=fadeblack:duration={XF}:offset={offset:.2f}[{out}]"
     )
     offset += DURS[index] - XF
     previous = out

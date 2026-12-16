@@ -141,8 +141,11 @@ fails `verify_audit_chain` and is reported as an integrity flag.
 ## 9. Demo video pipeline
 Only run this after the app is healthy and the screens are fully loaded.
 ```powershell
-# 1. Capture 1920x1080 dark screenshots of each page into the temp frames folder
-#    (browser tooling, 1536x864 @ 1.25 DPR => exact 1920x1080, scrollbars hidden)
+# 1. Capture 1920x1080 dark screenshots of each page into the temp frames folder.
+#    Use viewport emulation at 1920x1080 with deviceScaleFactor 1 and a "css"-scaled
+#    screenshot: that gives a native 1920 CSS layout at DPR 1 (no 25% magnification).
+#    Wait for the readiness gate: no spinner/skeleton, API resource count stable,
+#    dark theme applied and scrollbars hidden.
 # 2. Copy the shots into the work folder and regenerate scene HTML
 Copy-Item "$env:TEMP\opencode\frames\shot-*.png" "brag-output-2026-12-14-195428\work" -Force
 .\backend\.venv\Scripts\python.exe "brag-output-2026-12-14-195428\work\make_scenes.py"
