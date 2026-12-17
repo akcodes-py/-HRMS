@@ -9,13 +9,7 @@ served on `:8090`.
 
 [![PeopleOS demo — dashboard, Natt AI, CredMeet, recruiting copilot, interview suite, analytics and audit trail](brag-output/brag.jpg)](https://cdn.jsdelivr.net/gh/akcodes-py/-HRMS@main/brag-output/brag.mp4)
 
-**▶ Click the poster to play the 25 s tour (1920×1080, dark theme, with sound).** It streams
-straight into the browser's player; the same file is committed at `brag-output/brag.mp4`
-(`.mp4` blobs that size do not play inline on GitHub, which is why the link points at the
-CDN copy of the same commit). Every frame is a fully loaded page: no skeletons, no spinners —
-the seven scenes walk the workspace dashboard, Natt AI's grounded answers, CredMeet booking,
-the recruiting copilot, the AI interview suite, people analytics and the hash-chained audit
-trail.
+**▶ Click the poster to play t
 
 Only the published cut and its poster are committed (`brag-output/brag.mp4`,
 `brag-output/brag.jpg`); the capture and assembly scripts stay local.
