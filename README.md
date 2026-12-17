@@ -2,8 +2,7 @@
 
 Multi-tenant AI HR operations platform for Snapdeal, Unicommerce and Stellaro.
 
-Django REST Framework + React + PostgreSQL-compatible database (MySQL in the Docker demo),
-served on `:8090`.
+Django REST Framework + React + PostgreSQL-compatible database (MySQL in the Docker demo).
 
 ## Demo
 
@@ -11,8 +10,6 @@ served on `:8090`.
 
 **▶ Click the poster to play t
 
-Only the published cut and its poster are committed (`brag-output/brag.mp4`,
-`brag-output/brag.jpg`); the capture and assembly scripts stay local.
 
 ## What's in it
 
