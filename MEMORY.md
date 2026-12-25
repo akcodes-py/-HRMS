@@ -55,6 +55,14 @@ gotchas or operating assumptions change. Keep it factual and current — no plan
    server-side (best effort, local logout always proceeds).
 4. Role gates: `IsHRAdmin` in `config/permissions.py`; EMPLOYEE requests to HR surfaces return 403.
 
+## Frontend API placement & UI surfaces
+- All HTTP calls live in `frontend/src/api/*` (unwrapping `.data` per `attendanceApi.js`); pages and components must have zero direct `api.(get|post|patch|delete)` calls.
+- Domain modules: `meetingApi.js`, `recruitingApi.js`, `systemApi.js`, `tenantApi.js`, `jobApi.js` (split from `auditApi.js`), and `policyApi.js` (multipart upload override for `FormData`).
+- Extended modules: `authApi.js` (forgot-password OTP request/verify/reset), `reportApi.js` (`analyticsOverview`, `evals`), and `attendanceApi.js` (`leaveApi.cancel`).
+- Policies page (`/policies`, `HR_ROLES` only): upload PDF/MD/TXT (≤5 MB) or pasted text with `allowed_roles`, document list, reindex (`POST /policies/<pk>/`), delete, explicit error + retry state.
+- Analytics AI evals section (HR/Admin only): renders `GET /analytics/evals/` when present and shows a "No eval report yet" empty state on HTTP 404.
+- Leaves cancel action: shown for `PENDING`/`APPROVED` rows with confirmation modal, backend 400 error surfacing, and list refresh on success.
+
 ## AI stack (Natt AI)
 - `assistant/services/agent.py` orchestrates: quota → PII mask → injection check → tool
   selection → grounded answer.
