@@ -15,6 +15,7 @@ import Login from './pages/Login'
 import NattAI from './pages/NattAI'
 import NotFound from './pages/NotFound'
 import Payroll from './pages/Payroll'
+import Policies from './pages/Policies'
 import Profile from './pages/Profile'
 import Analytics from './pages/Analytics'
 import Recruitment from './pages/Recruitment'
@@ -85,6 +86,14 @@ export default function App() {
           element={
             <ProtectedRoute roles={HR_ROLES}>
               <Departments />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="policies"
+          element={
+            <ProtectedRoute roles={HR_ROLES}>
+              <Policies />
             </ProtectedRoute>
           }
         />
