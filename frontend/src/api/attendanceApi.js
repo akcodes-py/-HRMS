@@ -16,6 +16,7 @@ export const leaveApi = {
   list: (params) => api.get('/leaves/', { params }).then((res) => res.data),
   create: (payload) => api.post('/leaves/', payload).then((res) => res.data),
   decide: (id, payload) => api.post(`/leaves/${id}/decide/`, payload).then((res) => res.data),
+  cancel: (id) => api.post(`/leaves/${id}/cancel/`, {}).then((res) => res.data),
   balance: (params) => api.get('/leaves/balance/', { params }).then((res) => res.data),
   remove: (id) => api.delete(`/leaves/${id}/`),
   types: () => asList([]),

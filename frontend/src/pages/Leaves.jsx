@@ -48,6 +48,8 @@ export default function Leaves() {
 
   const [reviewing, setReviewing] = useState(null)
   const [decision, setDecision] = useState({ status: 'APPROVED', review_comment: '' })
+  const [cancelling, setCancelling] = useState(null)
+  const [cancelError, setCancelError] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -113,6 +115,22 @@ export default function Leaves() {
   const openReview = (leave, nextStatus) => {
     setReviewing(leave)
     setDecision({ status: nextStatus, review_comment: '' })
+  }
+
+  const submitCancel = async () => {
+    if (!cancelling) return
+    setSaving(true)
+    setCancelError('')
+    try {
+      await leaveApi.cancel(cancelling.id)
+      toast.success('Leave request cancelled.')
+      setCancelling(null)
+      load()
+    } catch (err) {
+      setCancelError(errorMessage(err, 'Could not cancel this leave request.'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const canReview = canManage || isManager
@@ -240,7 +258,7 @@ export default function Leaves() {
                     </td>
                     <td className="td">
                       <div className="flex justify-end gap-1">
-                        {leave.status === 'PENDING' && canReview ? (
+                        {leave.status === 'PENDING' && canReview && (
                           <>
                             <button
                               type="button"
@@ -257,7 +275,20 @@ export default function Leaves() {
                               Reject
                             </button>
                           </>
-                        ) : (
+                        )}
+                        {(leave.status === 'PENDING' || leave.status === 'APPROVED') && (
+                          <button
+                            type="button"
+                            className="btn-sm btn bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                            onClick={() => {
+                              setCancelError('')
+                              setCancelling(leave)
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        )}
+                        {leave.status !== 'PENDING' && leave.status !== 'APPROVED' && (
                           <span className="text-xs text-slate-400">
                             {leave.reviewed_by_name ? `by ${leave.reviewed_by_name}` : '—'}
                           </span>
@@ -372,6 +403,49 @@ export default function Leaves() {
             placeholder="Add context for the employee…"
           />
         </Field>
+      </Modal>
+      <Modal
+        open={Boolean(cancelling)}
+        onClose={() => {
+          setCancelling(null)
+          setCancelError('')
+        }}
+        title="Cancel leave request?"
+        description={
+          cancelling
+            ? `${cancelling.employee_name} · ${formatDate(cancelling.start_date)} → ${formatDate(cancelling.end_date)} (${cancelling.days} day(s))`
+            : ''
+        }
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setCancelling(null)
+                setCancelError('')
+              }}
+              disabled={saving}
+            >
+              Keep request
+            </button>
+            <button type="button" className="btn-danger" onClick={submitCancel} disabled={saving}>
+              {saving && <Spinner className="w-4 h-4 text-white" />} Cancel leave
+            </button>
+          </>
+        }
+      >
+        {cancelError && (
+          <div className="mb-3">
+            <Alert tone="rose">{cancelError}</Alert>
+          </div>
+        )}
+        <p className="text-sm text-slate-600 dark:text-zinc-300">
+          {cancelling?.status === 'APPROVED'
+            ? 'Cancelling an approved leave reverts the un-marked leave attendance rows for those dates.'
+            : 'This pending request will be marked as cancelled.'}
+        </p>
       </Modal>
     </div>
   )
