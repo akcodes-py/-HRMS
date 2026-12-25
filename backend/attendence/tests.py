@@ -282,7 +282,7 @@ class LeaveTests(APITestCase):
             reason="Trip",
             status=LeaveRequest.Status.APPROVED,
         )
-        response = self.client.get(reverse("leave-balance"))
+        response = self.client.get(reverse("leave-balance"), {"year": self.start.year})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         balances = {row["leave_type"]: row for row in response.data["balances"]}
         self.assertEqual(len(balances), len(LeaveRequest.LeaveType.values))
