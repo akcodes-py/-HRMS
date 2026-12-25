@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import api, { errorMessage } from '../api/axios'
+import { errorMessage } from '../api/axios'
+import { reportApi } from '../api/reportApi'
+import { systemApi } from '../api/systemApi'
 import Icon from '../components/Icon'
 import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
@@ -41,7 +43,7 @@ export default function Analytics() {
   const loadEmails = useCallback(async () => {
     try {
       const params = emailStatus ? { status: emailStatus } : {}
-      const { data: res } = await api.get('/system/email-logs/', { params })
+      const res = await systemApi.emailLogs(params)
       setEmailLogs(Array.isArray(res) ? res : res.results || [])
     } catch {
       setEmailLogs([])
@@ -55,7 +57,7 @@ export default function Analytics() {
   const sendTestEmail = async () => {
     setSendingTest(true)
     try {
-      await api.post('/system/test-email/', {})
+      await systemApi.testEmail()
       toast.success(`Test email sent to ${user?.email || 'your inbox'}.`)
       loadEmails()
     } catch (err) {
@@ -69,7 +71,7 @@ export default function Analytics() {
     setLoading(true)
     setError('')
     try {
-      const { data: res } = await api.get('/analytics/overview/')
+      const res = await reportApi.analyticsOverview()
       setData(res)
     } catch (err) {
       setError(errorMessage(err, 'Unable to load people analytics.'))

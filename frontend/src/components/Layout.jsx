@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import api from '../api/axios'
+import { tenantApi } from '../api/tenantApi'
 import { useAuth } from '../context/AuthContext'
 import ThemeToggle, { useTheme } from './ThemeToggle'
 import Icon from './Icon'
@@ -70,11 +70,11 @@ function TenantSwitcher() {
   const ref = useRef(null)
 
   const loadTenants = useCallback(() => {
-    api
-      .get('/tenants/')
-      .then((res) => {
-        const list = res.data?.results || []
-        const slug = res.data?.active_slug || localStorage.getItem('hrms_tenant') || list[0]?.slug || ''
+    tenantApi
+      .list()
+      .then((data) => {
+        const list = data?.results || []
+        const slug = data?.active_slug || localStorage.getItem('hrms_tenant') || list[0]?.slug || ''
         writeCache('tenants', { results: list, active_slug: slug })
         setTenants(list)
         if (slug) {

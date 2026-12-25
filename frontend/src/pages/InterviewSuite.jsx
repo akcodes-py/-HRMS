@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import api, { errorMessage } from '../api/axios'
+import { errorMessage } from '../api/axios'
+import { recruitingApi } from '../api/recruitingApi'
 import Icon from '../components/Icon'
 import InterviewAvatar from '../components/InterviewAvatar'
 import { useToast } from '../components/Toast'
@@ -71,7 +72,7 @@ export default function InterviewSuite() {
 
   const loadScreenings = useCallback(async () => {
     try {
-      const { data } = await api.get('/recruiting/screen/')
+      const data = await recruitingApi.screenList()
       const list = Array.isArray(data) ? data : data.results || []
       setScreenings(list)
       if (list.length && !screeningId) setScreeningId(String(list[0].id))
@@ -82,7 +83,7 @@ export default function InterviewSuite() {
 
   const loadSlots = useCallback(async () => {
     try {
-      const { data } = await api.get('/recruiting/slots/')
+      const data = await recruitingApi.slots()
       setSlots(Array.isArray(data) ? data : data.results || [])
     } catch {
       setSlots([])
@@ -91,7 +92,7 @@ export default function InterviewSuite() {
 
   const loadPlans = useCallback(async () => {
     try {
-      const { data } = await api.get('/onboarding/plans/')
+      const data = await recruitingApi.onboardingPlans()
       setPlans(Array.isArray(data) ? data : data.results || [])
     } catch {
       setPlans([])
@@ -108,12 +109,12 @@ export default function InterviewSuite() {
     if (!screeningId) return
     let cancelled = false
     Promise.all([
-      api.get('/recruiting/voice/sessions/', { params: { screening_id: screeningId } }).catch(() => ({ data: [] })),
-      api.get('/recruiting/technical/sessions/', { params: { screening_id: screeningId } }).catch(() => ({ data: [] })),
-    ]).then(([voiceRes, techRes]) => {
+      recruitingApi.voiceSessions({ screening_id: screeningId }).catch(() => []),
+      recruitingApi.technicalSessions({ screening_id: screeningId }).catch(() => []),
+    ]).then(([voiceData, techData]) => {
       if (cancelled) return
-      setPastVoice(Array.isArray(voiceRes.data) ? voiceRes.data : [])
-      setPastTech(Array.isArray(techRes.data) ? techRes.data : [])
+      setPastVoice(Array.isArray(voiceData) ? voiceData : [])
+      setPastTech(Array.isArray(techData) ? techData : [])
     })
     return () => {
       cancelled = true
@@ -127,7 +128,7 @@ export default function InterviewSuite() {
       const flag = { event, detail, at: new Date().toISOString() }
       setFlags((current) => [...current, flag])
       try {
-        await api.post('/recruiting/integrity/', {
+        await recruitingApi.integrity({
           event,
           detail,
           session_label: tab === 'technical' ? 'TechnicalVideoSession' : 'ScreeningSession',
@@ -183,7 +184,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post('/recruiting/voice/start/', { screening_id: screeningId })
+      const data = await recruitingApi.voiceStart({ screening_id: screeningId })
       setVoiceSession(data)
       setFlags([])
       const first = data.questions?.[0]?.text
@@ -201,7 +202,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post('/recruiting/voice/answer/', {
+      const data = await recruitingApi.voiceAnswer({
         session_id: voiceSession.id,
         answer: draftAnswer,
       })
@@ -228,7 +229,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post('/recruiting/technical/start/', { screening_id: screeningId })
+      const data = await recruitingApi.technicalStart({ screening_id: screeningId })
       setTechSession(data)
       toast.success('Technical round started.')
     } catch (err) {
@@ -268,7 +269,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post('/recruiting/technical/submit/', {
+      const data = await recruitingApi.technicalSubmit({
         session_id: techSession.id,
         code_answer: code,
         video_path: videoUrl ? `media/interviews/candidate-${techSession.id}.webm` : '',
@@ -287,7 +288,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post('/recruiting/slots/', {
+      const data = await recruitingApi.bookSlot({
         slot_id: slot.id,
         screening_id: screeningId,
         candidate_name: selectedScreening?.candidate_name || '',
@@ -311,7 +312,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      await api.post('/recruiting/offer/', {
+      await recruitingApi.offer({
         screening_id: screeningId,
         candidate_email: offerEmail.trim(),
       })
@@ -328,7 +329,7 @@ export default function InterviewSuite() {
     setBusy(true)
     setError('')
     try {
-      await api.post('/onboarding/plans/', {
+      await recruitingApi.createOnboardingPlan({
         screening_id: screeningId,
         candidate_email: offerEmail.trim() || undefined,
       })
@@ -348,7 +349,7 @@ export default function InterviewSuite() {
     setError('')
     try {
       const answers = (plan.quiz || []).map((_, index) => quizAnswers[`${plan.id}-${index}`] ?? -1)
-      const { data } = await api.post('/onboarding/quiz/', { plan_id: plan.id, answers })
+      const data = await recruitingApi.onboardingQuiz({ plan_id: plan.id, answers })
       setQuizResult({ planId: plan.id, ...data })
       toast.success(`Quiz graded: ${data.quiz_score}/${data.quiz_total}`)
       loadPlans()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { jobApi } from '../api/auditApi'
+import { jobApi } from '../api/jobApi'
 import { departmentApi } from '../api/employeeApi'
 import { errorMessage } from '../api/axios'
 import { useToast } from '../components/Toast'

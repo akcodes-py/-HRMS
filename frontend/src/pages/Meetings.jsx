@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import api, { errorMessage } from '../api/axios'
+import { errorMessage } from '../api/axios'
+import { meetingApi } from '../api/meetingApi'
+import { recruitingApi } from '../api/recruitingApi'
 import Icon from '../components/Icon'
 import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
@@ -27,17 +29,17 @@ export default function Meetings() {
     setLoading(true)
     setError('')
     try {
-      const [mineRes, slotsRes, googleRes] = await Promise.all([
-        api.get('/meetings/mine/'),
-        api.get('/recruiting/slots/'),
-        api.get('/meetings/google/status/').catch(() => ({ data: null })),
+      const [mineData, slotsData, googleData] = await Promise.all([
+        meetingApi.mine(),
+        recruitingApi.slots(),
+        meetingApi.googleStatus().catch(() => null),
       ])
-      setMine(Array.isArray(mineRes.data) ? mineRes.data : mineRes.data.results || [])
-      setSlots(Array.isArray(slotsRes.data) ? slotsRes.data : slotsRes.data.results || [])
-      setGoogle(googleRes.data || null)
+      setMine(Array.isArray(mineData) ? mineData : mineData.results || [])
+      setSlots(Array.isArray(slotsData) ? slotsData : slotsData.results || [])
+      setGoogle(googleData || null)
       if (isHrAdmin) {
-        const allRes = await api.get('/meetings/all/').catch(() => ({ data: [] }))
-        setAll(Array.isArray(allRes.data) ? allRes.data : allRes.data.results || [])
+        const allData = await meetingApi.all().catch(() => [])
+        setAll(Array.isArray(allData) ? allData : allData.results || [])
       }
     } catch (err) {
       setError(errorMessage(err, 'Unable to load meetings.'))
@@ -62,7 +64,7 @@ export default function Meetings() {
     setGoogleBusy(true)
     setError('')
     try {
-      const { data } = await api.get('/meetings/google/connect/')
+      const data = await meetingApi.googleConnect()
       window.location.href = data.auth_url
     } catch (err) {
       setError(errorMessage(err, 'Google Calendar OAuth is not configured yet.'))
@@ -75,7 +77,7 @@ export default function Meetings() {
     setGoogleBusy(true)
     setError('')
     try {
-      await api.post('/meetings/google/disconnect/', {})
+      await meetingApi.googleDisconnect()
       toast.success('Google Calendar disconnected.')
       load()
     } catch (err) {
@@ -89,7 +91,7 @@ export default function Meetings() {
     setBusy(true)
     setError('')
     try {
-      await api.post('/meetings/book/', {
+      await meetingApi.book({
         slot_id: slot.id,
         title: meetingTitle || 'Workspace meeting',
         candidate_name: candidateName || user?.full_name || '',
@@ -108,7 +110,7 @@ export default function Meetings() {
     setBusy(true)
     setError('')
     try {
-      await api.post(`/meetings/${booking.id}/cancel/`, {})
+      await meetingApi.cancel(booking.id)
       toast.success('Meeting cancelled — slot reopened.')
       load()
     } catch (err) {

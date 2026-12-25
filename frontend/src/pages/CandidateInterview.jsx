@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import api, { errorMessage } from '../api/axios'
+import { errorMessage } from '../api/axios'
+import { recruitingApi } from '../api/recruitingApi'
 import Icon from '../components/Icon'
 import { Spinner } from '../components/ui'
 
@@ -45,7 +46,7 @@ export default function CandidateInterview() {
 
   const load = useCallback(async () => {
     try {
-      const { data } = await api.get(`/candidate/interview/${token}/`)
+      const data = await recruitingApi.candidateInterviewGet(token)
       setInfo(data)
       setSkew(new Date(data.server_now).getTime() - Date.now())
     } catch (err) {
@@ -75,7 +76,7 @@ export default function CandidateInterview() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post(`/candidate/interview/${token}/start/`, { email })
+      const data = await recruitingApi.candidateInterviewStart(token, { email })
       setQuestion(data)
     } catch (err) {
       setError(errorMessage(err, 'Could not start the interview.'))
@@ -90,7 +91,7 @@ export default function CandidateInterview() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post(`/candidate/interview/${token}/answer/`, {
+      const data = await recruitingApi.candidateInterviewAnswer(token, {
         email,
         answer,
       })

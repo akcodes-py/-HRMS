@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import api, { errorMessage } from '../api/axios'
+import { errorMessage } from '../api/axios'
+import { authApi } from '../api/authApi'
 import Icon from '../components/Icon'
 import ThemeToggle, { useTheme } from '../components/ThemeToggle'
 import { Alert, Spinner } from '../components/ui'
@@ -46,7 +47,7 @@ export default function ForgotPassword() {
     setBusy(true)
     setError('')
     try {
-      await api.post('/auth/forgot-password/request-otp/', { email })
+      await authApi.forgotPasswordRequestOtp({ email })
       setStep(2)
       setCountdown(60)
       toast.success('OTP sent — check your email.')
@@ -87,7 +88,7 @@ export default function ForgotPassword() {
     setBusy(true)
     setError('')
     try {
-      const { data } = await api.post('/auth/forgot-password/verify-otp/', {
+      const data = await authApi.forgotPasswordVerifyOtp({
         email,
         otp: otpDigits.join(''),
       })
@@ -110,7 +111,7 @@ export default function ForgotPassword() {
     setBusy(true)
     setError('')
     try {
-      await api.post('/auth/forgot-password/reset-password/', {
+      await authApi.forgotPasswordResetPassword({
         email,
         reset_token: resetToken,
         new_password: password,

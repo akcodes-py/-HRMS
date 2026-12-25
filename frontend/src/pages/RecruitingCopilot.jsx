@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import api, { errorMessage } from '../api/axios'
+import { errorMessage } from '../api/axios'
+import { recruitingApi } from '../api/recruitingApi'
 import Icon from '../components/Icon'
 import { Alert, Modal, Spinner } from '../components/ui'
 import { classNames } from '../lib/format'
@@ -93,7 +94,7 @@ export default function RecruitingCopilot() {
     setInviteBusy(true)
     setInviteError('')
     try {
-      const { data } = await api.post('/recruiting/ai-interview-link/', {
+      const data = await recruitingApi.aiInterviewLink({
         screening_id: result.id,
         candidate_email: inviteEmail,
         scheduled_at: new Date(inviteWhen).toISOString(),
@@ -117,7 +118,7 @@ export default function RecruitingCopilot() {
 
   const loadHistory = useCallback(async () => {
     try {
-      const { data } = await api.get('/recruiting/screen/')
+      const data = await recruitingApi.screenList()
       const list = Array.isArray(data) ? data : data.results || []
       setHistory(list)
       if (list.length) {
@@ -141,7 +142,7 @@ export default function RecruitingCopilot() {
       form.append('resume_file', file)
       form.append('job_description', jd || 'General role')
       form.append('candidate_name', candidateName)
-      const { data } = await api.post('/recruiting/screen/', form, {
+      const data = await recruitingApi.screenCreate(form, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       setResult(data)
@@ -159,7 +160,7 @@ export default function RecruitingCopilot() {
     setScreening(true)
     setError('')
     try {
-      const { data } = await api.post('/recruiting/screen/', {
+      const data = await recruitingApi.screenCreate({
         job_description: jd,
         resume_text: resume,
         candidate_name: candidateName,
