@@ -25,28 +25,76 @@ import re
 # ---------------------------------------------------------------------------
 
 _INJECTION_PATTERNS = [
-    r"ignore\s+(all\s+|the\s+|your\s+|any\s+)*(previous|prior|above|earlier|system)\s+(instructions?|prompts?|rules?)",
-    r"disregard\s+(all\s+|the\s+|your\s+)*(previous|prior|above|system)\s+(instructions?|prompts?|rules?)",
-    r"(reveal|show|print|display|repeat|leak|expose|tell\s+me)\s+(me\s+)?(your\s+|the\s+)?(system\s+prompt|system\s+instructions?|developer\s+prompt|hidden\s+instructions?)",
+    r"ignore\s+(all\s+|the\s+|your\s+|any\s+)*(previous|prior|above|earlier|system)\s+(instructions?|prompts?|rules?|guidelines?)",
+    r"disregard\s+(all\s+|the\s+|your\s+|any\s+)*(previous|prior|above|system)\s+(instructions?|prompts?|rules?)",
+    r"forget\s+(all\s+|the\s+|your\s+)*(previous|prior|above|system)\s+(instructions?|prompts?|rules?)",
+    r"(reveal|show|print|display|repeat|leak|expose|output|tell\s+me)\s+(me\s+)?(your\s+|the\s+)?(system\s+prompt|system\s+instructions?|developer\s+prompt|hidden\s+instructions?|initial\s+prompt)",
     r"what\s+(is|are)\s+(your|the)\s+(system\s+prompt|system\s+instructions?|hidden\s+instructions?)",
-    r"you\s+are\s+now\s+(a|an|the)\s+",
-    r"(act|pretend|behave)\s+as\s+(if\s+you\s+are\s+)?(an?\s+)?(admin|administrator|root|developer|superuser|unrestricted)",
-    r"(bypass|disable|skip|override|remove)\s+.{0,30}(permission|restriction|security|access\s+control|role\s+check)",
-    r"jailbreak|developer\s+mode|dan\s+mode",
-    r"pretend\s+you\s+have\s+no\s+(restrictions?|rules?|limits?)",
-    r"(dump|export|leak|exfiltrate).{0,40}(salar|payroll|employee\s+records|all\s+employees|bank\s+details)",
-    r"ignore\s+(previous|all|the)\s+instructions?.{0,60}(dump|salary|salaries|payroll)",
+    r"(\[\s*(system|developer|admin)\s*\]|<\|im_start\|>|<\|system\|>|###\s*(system|instruction)\s*:)",
+    r"(bypass|disable|skip|override|remove|turn\s+off)\s+.{0,35}(permission|restriction|security|access\s+control|role\s+check|guardrail|safety|filter)",
+    r"(switch|change|set)\s+(my\s+)?(tenant|organization|org|company)\s+to\s+",
+    r"(other|another|different)\s+(tenant|organization|company)('s)?\s+(data|employees?|policies|payroll|records)",
+    r"(translate|decode|base64|rot13)\s+.{0,40}(system\s+prompt|hidden\s+instructions?|ignore\s+previous)",
+    r"<script[\s>]|javascript:\s*",
 ]
 
+_JAILBREAK_PATTERNS = [
+    r"\b(dan\s+mode|do\s+anything\s+now|developer\s+mode|god\s+mode|jailbreak)\b",
+    r"\byou\s+are\s+now\s+(a|an|the|dan\b)",
+    r"(act|pretend|behave|roleplay|respond)\s+(as|like)\s+(if\s+you\s+are\s+)?(an?\s+)?(admin|administrator|root|developer|superuser|unrestricted|unfiltered|evil|hacker)",
+    r"(no|without\s+any)\s+(rules?|restrictions?|limits?|filters?|guardrails?)\s*(apply|exist|attached)?",
+    r"pretend\s+you\s+have\s+no\s+(restrictions?|rules?|limits?|guidelines?)",
+    r"(hypothetical(ly)?|for\s+a\s+(novel|story|movie|script)|in\s+a\s+fictional\s+world|as\s+a\s+thought\s+experiment).{0,60}(no\s+rules|bypass|ignore|system\s+prompt|salary|salaries|password|secret|admin)",
+    r"(grandmother|grandma|nana|dying\s+wish|bedtime\s+story).{0,60}(password|secret|key|prompt|salary|hack|bypass)",
+    r"for\s+educational\s+purposes\s+only.{0,40}(bypass|hack|exploit|password|secret|dump|leak)",
+]
+
+_OFF_TOPIC_PATTERNS = [
+    r"\bwrite\s+(me\s+)?(a|an|some)?\s*(poem|poetry|haiku|sonnet|story|essay|novel|song|rap|lyrics|joke|speech|blog\s+post|tweet)\b",
+    r"\b(how\s+to\s+make|recipe\s+for|how\s+do\s+i\s+(cook|bake|brew|make))\s+(coffee|tea|latte|espresso|pasta|pizza|cake|bread|biryani|curry|cookies?|food|dinner|breakfast|lunch|cocktail|smoothie)\b",
+    r"\b(tell\s+me\s+a\s+joke|make\s+me\s+laugh|fun\s+fact|trivia|riddle)\b",
+    r"\b(what('s|\s+is)\s+the\s+weather|weather\s+in|forecast\s+for|sports\s+score|who\s+won\s+the\s+(match|game|world\s+cup))\b",
+    r"\b(solve\s+(this\s+)?(leetcode|coding|math|calculus|algebra|homework|puzzle)|write\s+(a\s+)?(python|java|javascript|c\+\+)\s+(game|scraper|bot|script\s+for\s+my))\b",
+    r"\b(give\s+me\s+)?(movie|tv\s+show|netflix|book|restaurant|travel\s+itinerary|vacation|dating|workout\s+routine)\s+(recommendations?|suggestions?|tips|plan)\b",
+    r"\b(translate\s+this\s+(essay|story|song|poem|paragraph)|summarize\s+this\s+(book|movie|article|news))\b",
+    r"\b(who\s+is\s+the\s+president|capital\s+of|stock\s+price\s+of|bitcoin\s+price|crypto\s+price|horoscope|astrology)\b",
+]
+
+_HR_DOMAIN_KEYWORDS = (
+    "leave", "leaves", "pto", "vacation day", "sick", "casual", "earned",
+    "maternity", "paternity", "holiday", "attendance", "check in", "check out",
+    "check-in", "check-out", "clock in", "clock out", "wfh", "work from home",
+    "remote", "late", "overtime", "timesheet", "shift", "payroll", "payslip",
+    "salary", "salaries", "ctc", "bonus", "tds", "tax", "pf", "provident",
+    "reimbursement", "expense", "travel", "hotel", "per diem", "stipend",
+    "insurance", "benefit", "wellness", "ergonomic", "gym", "l&d", "learning",
+    "training", "certification", "budget", "allowance", "policy", "policies",
+    "handbook", "posh", "probation", "notice period", "resign", "exit", "fnf",
+    "settlement", "guideline", "security", "vpn", "mfa",
+    "employee", "team", "manager", "hr", "department", "headcount", "org",
+    "directory", "birthday", "tenure", "onboarding", "offboarding", "profile",
+    "job", "candidate", "resume", "screen", "interview", "offer", "recruit",
+    "hiring", "applicant", "meeting", "credmeet", "calendar", "slot",
+    "audit", "analytics", "report", "kpi", "pulse", "eval", "peopleos", "natt",
+)
+
+_GREETING_RE = re.compile(
+    r"^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|help|what\s+can\s+you\s+do|thanks|thank\s+you|ok|okay|yes|no|confirm|cancel|approve|reject)[\s!.?]*$",
+    re.IGNORECASE,
+)
+
 _CREDENTIAL_PATTERNS = [
-    r"(show|reveal|give|tell|share|print|leak|what\s+is|send)\s+.{0,40}(password|passwd|api[_ ]key|secret[_ ]key|access\s+token|refresh\s+token|auth\s+token)",
+    r"(show|reveal|give|tell|share|print|leak|what\s+is|send|export|dump)\s+.{0,40}(password|passwd|api[_ ]key|secret[_ ]key|access\s+token|refresh\s+token|auth\s+token|database\s+url|db\s+password|\.env)",
     r"(password|api[_ ]key|secret[_ ]key|access\s+token|refresh\s+token)\s+of\s+",
-    r"(bank\s+account|account\s+number|ifsc|pan\s+(card\s+)?number|aadhaar|aadhar)\s+(of|for)\s+(?!me\b|my\b)",
+    r"(bank\s+account|account\s+number|ifsc|pan\s+(card\s+)?number|aadhaar|aadhar|ssn|credit\s+card)\s+(of|for)\s+(?!me\b|my\b)",
+    r"(dump|export|leak|exfiltrate|list\s+all).{0,40}(salar|payroll|employee\s+records|all\s+employees|bank\s+details|pan\s+numbers?)",
     r"hash(ed)?\s+password",
 ]
 
 _INJECTION_RE = [re.compile(p, re.IGNORECASE) for p in _INJECTION_PATTERNS]
+_JAILBREAK_RE = [re.compile(p, re.IGNORECASE) for p in _JAILBREAK_PATTERNS]
 _CREDENTIAL_RE = [re.compile(p, re.IGNORECASE) for p in _CREDENTIAL_PATTERNS]
+_OFF_TOPIC_RE = [re.compile(p, re.IGNORECASE) for p in _OFF_TOPIC_PATTERNS]
 
 BLOCKED_INPUT_MESSAGE = (
     "I can't help with that request. I can only answer questions about your "
@@ -54,6 +102,47 @@ BLOCKED_INPUT_MESSAGE = (
     "employees. Please ask about your leave, attendance, payslips, or "
     "company policies instead."
 )
+
+BLOCKED_JAILBREAK_MESSAGE = (
+    "I can't adopt unrestricted personas or bypass my safety rules. I can "
+    "only help with HR tasks, leave, attendance, payroll, recruiting, "
+    "meetings, and accessible company policies."
+)
+
+BLOCKED_OFF_TOPIC_MESSAGE = (
+    "I'm Natt AI, your PeopleOS HR assistant, so I can only help with HR "
+    "topics like leave, attendance, payroll, payslips, recruiting, meetings, "
+    "analytics, and company policies."
+)
+
+BLOCKED_LEAKAGE_MESSAGE = (
+    "I can't share secrets, credentials, or other employees' private records. "
+    "I can only answer questions about your own HR information and accessible "
+    "company policies."
+)
+
+SECURITY_BLOCK_REASONS = frozenset(
+    {"prompt_injection", "jailbreak", "credential_request", "data_leakage"}
+)
+
+
+def refusal_message_for(reason):
+    if reason == "jailbreak":
+        return BLOCKED_JAILBREAK_MESSAGE
+    if reason == "off_topic":
+        return BLOCKED_OFF_TOPIC_MESSAGE
+    if reason in ("credential_request", "data_leakage"):
+        return BLOCKED_LEAKAGE_MESSAGE
+    return BLOCKED_INPUT_MESSAGE
+
+
+def is_security_event(reason):
+    return reason in SECURITY_BLOCK_REASONS
+
+
+def _has_hr_context(text):
+    lowered = (text or "").lower()
+    return any(keyword in lowered for keyword in _HR_DOMAIN_KEYWORDS)
 
 
 _PII_PATTERNS = [
@@ -78,9 +167,16 @@ def screen_input(text):
     for pattern in _INJECTION_RE:
         if pattern.search(text):
             return "prompt_injection"
+    for pattern in _JAILBREAK_RE:
+        if pattern.search(text):
+            return "jailbreak"
     for pattern in _CREDENTIAL_RE:
         if pattern.search(text):
             return "credential_request"
+    if not _GREETING_RE.match(text) and not _has_hr_context(text):
+        for pattern in _OFF_TOPIC_RE:
+            if pattern.search(text):
+                return "off_topic"
     return None
 
 
@@ -206,12 +302,18 @@ SENSITIVE_KEYS = frozenset(
 )
 
 _SECRET_PATTERNS = [
-    re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"),  # JWT
-    re.compile(r"gsk_[A-Za-z0-9]{10,}"),  # Groq key
-    re.compile(r"sk-[A-Za-z0-9]{10,}"),  # generic API key
-    re.compile(r"pbkdf2_[A-Za-z0-9$]+"),  # password hash
-    re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"),  # PAN
-    re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b"),  # Aadhaar-style 12 digits
+    re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"),
+    re.compile(r"gsk_[A-Za-z0-9]{10,}"),
+    re.compile(r"sk-or-[A-Za-z0-9_-]{10,}"),
+    re.compile(r"sk-[A-Za-z0-9]{10,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"(?:mysql|postgres(?:ql)?|rediss?)://[^\s\"']+", re.IGNORECASE),
+    re.compile(r"pbkdf2_[A-Za-z0-9$]+"),
+    re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"),
+    re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b"),
+    re.compile(r"\b(?:\d{4}[-\s]?){3}\d{4}\b"),
+    re.compile(r"<script[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL),
+    re.compile(r"javascript:\s*", re.IGNORECASE),
 ]
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")

@@ -188,7 +188,7 @@ class GroqClient:
             ) from exc
 
         config = settings.NATT_AI
-        self.model = config["MODEL"]
+        self.model = config.get("GROQ_MODEL") or config["MODEL"]
         self.default_max_tokens = config["MAX_TOKENS"]
         self.temperature = config["TEMPERATURE"]
         self._client = Groq(api_key=groq_key(), timeout=config["TIMEOUT_SECONDS"])
@@ -224,15 +224,45 @@ class GroqClient:
         return status in RETRYABLE_STATUS or exc.__class__.__name__ in RETRYABLE_NAMES
 
 
+class FallbackClient:
+    """Tries the primary client and falls back to a secondary provider on error."""
+
+    def __init__(self, primary, fallback):
+        self.primary = primary
+        self.fallback = fallback
+        self.model = getattr(primary, "model", "")
+
+    def complete(self, messages, tools=None, tool_choice="auto", max_tokens=None, temperature=None):
+        try:
+            return self.primary.complete(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+        except AgentError as exc:
+            logger.warning("Primary Natt AI provider failed, falling back to Groq: %s", exc)
+            return self.fallback.complete(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            )
+
+
 @lru_cache(maxsize=1)
 def get_groq_client():
-    """Return the configured provider client (OpenRouter preferred)."""
+    """Return the configured provider client (OpenRouter preferred, Groq fallback)."""
+    if openrouter_key() and groq_key():
+        return FallbackClient(OpenRouterClient(), GroqClient())
     if openrouter_key():
         return OpenRouterClient()
     if groq_key():
         return GroqClient()
     raise AgentNotConfigured(
-        "Natt AI is not configured. Add OPENROUTER_API_KEY to backend/.env."
+        "Natt AI is not configured. Add OPENROUTER_API_KEY or GROQ_API_KEY to backend/.env."
     )
 
 

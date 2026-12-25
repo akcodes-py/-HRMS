@@ -250,6 +250,8 @@ class RecruitingScreenView(APIView):
     def get(self, request):
         from tenancy.utils import get_tenant
 
+        if not _hr_only(request):
+            return Response({"detail": "HR and Admin only."}, status=403)
         tenant = get_tenant(request=request)
         queryset = CandidateScreening.objects.filter(tenant=tenant)
         return Response(CandidateScreeningSerializer(queryset[:50], many=True).data)

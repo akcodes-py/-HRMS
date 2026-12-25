@@ -334,16 +334,18 @@ HRMS = {
 # ---------------------------------------------------------------------------
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 
 # OpenRouter wins when its key is set; Muse Ember 1.1 is the default model.
 _NATT_AI_MODEL = os.getenv("OPENROUTER_MODEL", "").strip() or (
     "meta/muse-ember-1.1:free"
     if OPENROUTER_API_KEY
-    else os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    else GROQ_MODEL
 )
 
 NATT_AI = {
     "MODEL": _NATT_AI_MODEL,
+    "GROQ_MODEL": GROQ_MODEL,
     "MAX_TOKENS": int(os.getenv("NATT_AI_MAX_TOKENS", "2500")),
     "TEMPERATURE": float(os.getenv("NATT_AI_TEMPERATURE", "0.3")),
     "TIMEOUT_SECONDS": float(os.getenv("NATT_AI_TIMEOUT", "15")),

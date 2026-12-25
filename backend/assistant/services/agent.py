@@ -21,8 +21,9 @@ from .compaction import estimate_tokens, history_messages, maybe_compact
 from .groq_client import AgentError, get_groq_client
 from .tools import execute, schemas_for, tools_for
 from .verifier import (
-    BLOCKED_INPUT_MESSAGE,
+    is_security_event,
     redact_for_model,
+    refusal_message_for,
     screen_input,
     verify_output,
 )
@@ -163,6 +164,14 @@ def run_turn(user, conversation, text):
         from audits.models import AuditLog
         from integrations.emitter import emit_webhook_event
 
+        refusal = refusal_message_for(block_reason)
+        security_event = is_security_event(block_reason)
+        audit_status = (
+            AuditLog.Status.INJECTION_BLOCKED
+            if security_event
+            else AuditLog.Status.BLOCKED
+        )
+
         log_action(
             None,
             action="AI_INPUT_BLOCKED",
@@ -170,34 +179,36 @@ def run_turn(user, conversation, text):
             description=f"Natt AI blocked a {block_reason} attempt for role {user.role}",
             user=user,
             tenant=getattr(user, "tenant", None),
-            audit_status=AuditLog.Status.INJECTION_BLOCKED,
+            audit_status=audit_status,
             tool_name="screen_input",
             reason=block_reason,
             metadata={"source": "natt_ai", "reason": block_reason},
         )
-        emit_webhook_event(
-            "security.blocked",
-            {"reason": block_reason, "role": user.role, "user": user.email},
-            tenant=getattr(user, "tenant", None),
-        )
-        from services.email_service import notify_tenant_hr_admins
+        if security_event:
+            emit_webhook_event(
+                "security.blocked",
+                {"reason": block_reason, "role": user.role, "user": user.email},
+                tenant=getattr(user, "tenant", None),
+            )
+            from services.email_service import notify_tenant_hr_admins
 
-        notify_tenant_hr_admins(
-            getattr(user, "tenant", None),
-            "INJECTION_BLOCKED",
-            f"{block_reason} attempt by {user.email} ({user.role})",
-        )
+            notify_tenant_hr_admins(
+                getattr(user, "tenant", None),
+                "INJECTION_BLOCKED",
+                f"{block_reason} attempt by {user.email} ({user.role})",
+            )
         blocked_trace = [
             {
                 "tool": "screen_input",
                 "arguments": {},
                 "ok": False,
-                "status": AuditLog.Status.INJECTION_BLOCKED,
+                "status": audit_status,
                 "role": user.role,
                 "tenant": getattr(user, "tenant", None).slug
                 if getattr(user, "tenant", None)
                 else "",
-                "error": BLOCKED_INPUT_MESSAGE,
+                "reason": block_reason,
+                "error": refusal,
             }
         ]
         with transaction.atomic():
@@ -210,9 +221,9 @@ def run_turn(user, conversation, text):
             stored = Message.objects.create(
                 conversation=conversation,
                 role=Message.Role.ASSISTANT,
-                content=BLOCKED_INPUT_MESSAGE,
+                content=refusal,
                 tool_calls=blocked_trace,
-                token_count=estimate_tokens(BLOCKED_INPUT_MESSAGE),
+                token_count=estimate_tokens(refusal),
             )
             if conversation.title == Conversation.DEFAULT_TITLE:
                 conversation.title = _title_for(text)

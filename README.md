@@ -104,6 +104,22 @@ Only the published cut and its poster are committed (`brag-output/brag.mp4`,
 5. Every semantic event is written to a SHA-256 hash-chained `AuditLog`; webhooks are
    HMAC-SHA256 signed.
 
+### Natt AI 4-rail guardrails & OWASP ZAP testing
+Mirrored in NeMo Guardrails format ([config.yml](backend/assistant/rails/config.yml),
+[flows.co](backend/assistant/rails/flows.co)) and enforced deterministically in Python
+([verifier.py](backend/assistant/services/verifier.py)) before calling the LLM:
+
+- **Prompt injection** (`prompt_injection`): blocks instruction overrides, role-delimiter spoofing, cross-tenant manipulation, encoded overrides, and `<script>` / `javascript:` payloads.
+- **Jailbreaks** (`jailbreak`): blocks DAN, developer/god mode, unrestricted personas, hypothetical framing, and emotional manipulation.
+- **Off-topic abuse & token drain** (`off_topic`): blocks non-HR requests (poems, recipes, jokes, weather, leetcode, crypto) with zero LLM tokens spent and logs `AuditLog.Status.BLOCKED`.
+- **Data & secret leakage** (`credential_request`): blocks credential/API-key/bulk-salary exfiltration and redacts JWTs, provider keys, DB/Redis URLs, PAN, Aadhaar, credit cards, and XSS in outputs.
+- **Hardening & pen-test results** ([pentest-report.md](standards/pentest-report.md)):
+  - Patched `GET /api/recruiting/screen/` BFLA (`EMPLOYEE` → `403`, `HR` → `200`).
+  - Added security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `CSP`) in `docker/nginx.conf` and `frontend/vite.config.js`.
+  - **OWASP ZAP v2.17.1** active scan: **0 Critical / 0 High**; all 3 header alerts fixed on re-scan (remaining CSP notices are Vite HMR dev-only).
+  - **Static & AI evals:** `bandit -ll` **0 issues**, `ruff` clean, guardrail tests **6/6 (37 subtests)**, offline AI evals **30/30 (100% citation & security block rate)**.
+  - **LLM resilience:** automatic OpenRouter → Groq (`openai/gpt-oss-120b`) runtime failover in [groq_client.py](backend/assistant/services/groq_client.py).
+
 ## Local setup
 
 ```bash
