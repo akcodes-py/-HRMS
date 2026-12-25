@@ -38,6 +38,10 @@ export default function Analytics() {
   const [emailStatus, setEmailStatus] = useState('')
   const [selectedEmail, setSelectedEmail] = useState(null)
   const [sendingTest, setSendingTest] = useState(false)
+  const [evals, setEvals] = useState(null)
+  const [evalsLoading, setEvalsLoading] = useState(false)
+  const [evalsMissing, setEvalsMissing] = useState(false)
+  const [evalsError, setEvalsError] = useState('')
   const isHrAdmin = user?.role === 'HR' || user?.role === 'ADMIN'
 
   const loadEmails = useCallback(async () => {
@@ -66,6 +70,31 @@ export default function Analytics() {
       setSendingTest(false)
     }
   }
+
+  const loadEvals = useCallback(async () => {
+    if (!isHrAdmin) return
+    setEvalsLoading(true)
+    setEvalsError('')
+    setEvalsMissing(false)
+    try {
+      const res = await reportApi.evals()
+      setEvals(res)
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        setEvals(null)
+        setEvalsMissing(true)
+      } else {
+        setEvals(null)
+        setEvalsError(errorMessage(err, 'Unable to load the AI eval report.'))
+      }
+    } finally {
+      setEvalsLoading(false)
+    }
+  }, [isHrAdmin])
+
+  useEffect(() => {
+    loadEvals()
+  }, [loadEvals])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -250,6 +279,91 @@ export default function Analytics() {
           </div>
         </section>
       </div>
+
+      {isHrAdmin && (
+        <section className="card no-lift p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-zinc-100">
+                <Icon name="shield" className="h-4 w-4 text-indigo-500" /> AI evaluation report
+              </h2>
+              <p className="mt-1 text-xs text-slate-400 dark:text-zinc-500">
+                Latest golden-dataset run covering grounding, cross-tenant isolation, RBAC, prompt injection and HITL.
+              </p>
+            </div>
+            <button type="button" onClick={loadEvals} disabled={evalsLoading} className="btn-secondary btn-sm disabled:opacity-50">
+              {evalsLoading ? <Spinner className="h-3.5 w-3.5" /> : <Icon name="refresh" className="h-3.5 w-3.5" />}
+              Refresh
+            </button>
+          </div>
+
+          {evalsLoading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-slate-500 dark:text-zinc-400">
+              <Spinner className="h-4 w-4" /> Loading eval report…
+            </div>
+          ) : evalsMissing ? (
+            <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center dark:border-zinc-700 dark:bg-zinc-800/40">
+              <p className="text-sm font-semibold text-slate-700 dark:text-zinc-200">No eval report yet</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                Run <code className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[11px] dark:bg-zinc-700">python manage.py run_ai_evals --offline</code> to generate one.
+              </p>
+            </div>
+          ) : evalsError ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <Alert tone="rose">{evalsError}</Alert>
+              <button type="button" className="btn-secondary btn-sm" onClick={loadEvals}>
+                Retry
+              </button>
+            </div>
+          ) : evals ? (
+            <div className="mt-4 space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-zinc-800">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pass rate</p>
+                  <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                    {evals.passed_cases ?? 0}/{evals.total_cases ?? 0}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-zinc-800">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Citation accuracy</p>
+                  <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                    {evals.citation_accuracy ?? 0}%
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-zinc-800">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Security block rate</p>
+                  <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                    {evals.security_block_rate ?? 0}%
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-zinc-800">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">p95 latency</p>
+                  <p className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                    {evals.p95_latency_ms ?? 0} ms
+                  </p>
+                </div>
+              </div>
+
+              {evals.categories && Object.keys(evals.categories).length > 0 && (
+                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {Object.entries(evals.categories).map(([category, bucket]) => (
+                    <div key={category} className="flex items-center justify-between rounded-xl border border-slate-100 px-3 py-2.5 dark:border-zinc-800">
+                      <span className="font-mono text-xs font-medium text-slate-700 dark:text-zinc-200">{category}</span>
+                      <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">
+                        {bucket.passed}/{bucket.total} ({bucket.pass_rate}%)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-400 dark:text-zinc-500">
+                Mode: {evals.mode || 'offline'} · Generated {evals.generated_at ? new Date(evals.generated_at).toLocaleString() : '—'}
+              </p>
+            </div>
+          ) : null}
+        </section>
+      )}
 
       <section className="card no-lift p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
